@@ -1,0 +1,36 @@
+{
+  "name": "3ds-y-gba",
+  "version": "1.0.0",
+  "private": true,
+  "description": "100% client-side Nintendo 3DS NATIVE_FIRM GBA forwarder CIA studio (gpSP / mGBA)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "qr": "node scripts/serve-cia-qr.mjs",
+    "wasm:docker": "./scripts/build-wasm-docker.sh"
+  },
+  "dependencies": {
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "qrcode": "^1.5.4",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^24.10.0",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "eslint": "^9.39.0",
+    "eslint-config-next": "^16.5.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0"
+  }
+}

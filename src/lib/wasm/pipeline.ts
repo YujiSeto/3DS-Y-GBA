@@ -1,0 +1,302 @@
+/**
+ * WebAssembly Pipeline Orchestrator for `bannertool` and `makerom`.
+ *
+ * Strictly complies with the architectural rule:
+ * NEVER construct raw NCCH/CIA containers manually in JavaScript.
+ * Always orchestrate official `bannertool` and `makerom` binaries compiled
+ * via Emscripten inside `/public/wasm/`.
+ */
+
+import type {
+  ForwarderCore,
+  ForwarderRomFsFiles,
+  PackagingMode,
+} from "@/lib/forwarder/config";
+
+export interface EmscriptenFS {
+  mkdir(path: string): void;
+  writeFile(path: string, data: Uint8Array | string): void;
+  readFile(path: string): Uint8Array;
+  analyzePath?(path: string): { exists: boolean };
+}
+
+export interface EmscriptenModule {
+  FS: EmscriptenFS;
+  callMain(args: string[]): number;
+}
+
+export type EmscriptenFactory = (options: {
+  locateFile?: (file: string) => string;
+  print?: (text: string) => void;
+  printErr?: (text: string) => void;
+  noInitialRun?: boolean;
+}) => Promise<EmscriptenModule>;
+
+export interface WasmToolchainStatus {
+  bannertoolJs: boolean;
+  bannertoolWasm: boolean;
+  makeromJs: boolean;
+  makeromWasm: boolean;
+  gpspStandaloneElf: boolean;
+  forwarderGpspElf: boolean;
+  forwarderMgbaElf: boolean;
+  isWasmReady: boolean;
+}
+
+export interface WasmCiaBuildRequest {
+  packagingMode: PackagingMode;
+  core: ForwarderCore;
+  /** Encoded 0x36C0 SMDH binary (`icon.bin`) */
+  iconBin: Uint8Array;
+  /** 256x128 PNG banner image */
+  bannerPng: Uint8Array;
+  /** 16-bit PCM WAV banner audio */
+  audioWav: Uint8Array;
+  /** Generated makerom YAML RSF */
+  rsfText: string;
+  /** RomFS text config files */
+  romFsFiles: ForwarderRomFsFiles;
+  /** Embedded `.gba` ROM payload staged into `romfs/game.gba` in standalone mode */
+  embeddedRomBytes?: Uint8Array | null;
+  /** Optional user-supplied local `.elf` binary */
+  customForwarderElf?: Uint8Array | null;
+  /** Base URL including GitHub Pages basePath (e.g. https://user.github.io/3DS-Y-GBA) */
+  baseUrl: string;
+  onLog?: (line: string) => void;
+}
+
+export interface WasmCiaBuildResult {
+  ciaBytes: Uint8Array;
+  bannerBinBytes: Uint8Array;
+  logs: string[];
+}
+
+async function checkPublicAssetExists(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, { method: "HEAD", cache: "no-store" });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Probes `${baseUrl}/wasm/` for Emscripten-compiled `bannertool`, `makerom`,
+ * the self-contained `gpsp_standalone.elf`, and optional forwarder stubs.
+ */
+export async function probeWasmToolchain(
+  baseUrl: string
+): Promise<WasmToolchainStatus> {
+  const base = baseUrl.replace(/\/$/, "");
+  const [
+    bannertoolJs,
+    bannertoolWasm,
+    makeromJs,
+    makeromWasm,
+    gpspStandaloneElf,
+    forwarderGpspElf,
+    forwarderMgbaElf,
+  ] = await Promise.all([
+    checkPublicAssetExists(`${base}/wasm/bannertool.js`),
+    checkPublicAssetExists(`${base}/wasm/bannertool.wasm`),
+    checkPublicAssetExists(`${base}/wasm/makerom.js`),
+    checkPublicAssetExists(`${base}/wasm/makerom.wasm`),
+    checkPublicAssetExists(`${base}/wasm/gpsp_standalone.elf`),
+    checkPublicAssetExists(`${base}/wasm/forwarder_gpsp.elf`),
+    checkPublicAssetExists(`${base}/wasm/forwarder_mgba.elf`),
+  ]);
+
+  return {
+    bannertoolJs,
+    bannertoolWasm,
+    makeromJs,
+    makeromWasm,
+    gpspStandaloneElf,
+    forwarderGpspElf,
+    forwarderMgbaElf,
+    isWasmReady: bannertoolJs && bannertoolWasm && makeromJs && makeromWasm,
+  };
+}
+
+/**
+ * Loads an ES6 modularized Emscripten factory dynamically from `${baseUrl}/wasm/*.js`
+ * without bundler static-analysis failures when optional WASM binaries are absent.
+ */
+async function loadEmscriptenFactory(moduleUrl: string): Promise<EmscriptenFactory> {
+  const dynamicImport = new Function("u", "return import(u);") as (
+    url: string
+  ) => Promise<{ default?: EmscriptenFactory; [key: string]: unknown }>;
+
+  const mod = await dynamicImport(moduleUrl);
+  if (typeof mod.default === "function") {
+    return mod.default;
+  }
+  const factoryCandidate = Object.values(mod).find(
+    (entry) => typeof entry === "function"
+  );
+  if (typeof factoryCandidate === "function") {
+    return factoryCandidate as EmscriptenFactory;
+  }
+  throw new Error(
+    `Loaded "${moduleUrl}" did not export an Emscripten factory function.`
+  );
+}
+
+function ensureDir(fs: EmscriptenFS, dirPath: string): void {
+  try {
+    fs.mkdir(dirPath);
+  } catch {
+    // Directory already exists in MEMFS
+  }
+}
+
+/**
+ * Runs the full in-browser WebAssembly pipeline:
+ *   1. `bannertool makebanner` -> `banner.bin`
+ *   2. `makerom -f cia` -> `output.cia` (self-contained with `romfs/game.gba` or lightweight forwarder)
+ */
+export async function executeWasmCiaPipeline(
+  request: WasmCiaBuildRequest
+): Promise<WasmCiaBuildResult> {
+  const base = request.baseUrl.replace(/\/$/, "");
+  const logs: string[] = [];
+  const log = (line: string) => {
+    logs.push(line);
+    request.onLog?.(line);
+  };
+
+  const status = await probeWasmToolchain(base);
+  if (!status.isWasmReady) {
+    throw new Error(
+      "WASM toolchain not installed in /public/wasm/. Provide bannertool.{js,wasm} and makerom.{js,wasm} or use Export Build Kit (.zip)."
+    );
+  }
+
+  // Resolve 3DS ARM11 executable ELF (user local file takes precedence over /public/wasm/)
+  let elfBytes = request.customForwarderElf ?? null;
+  if (!elfBytes) {
+    const elfName =
+      request.packagingMode === "standalone"
+        ? "gpsp_standalone.elf"
+        : request.core === "gpsp"
+          ? "forwarder_gpsp.elf"
+          : "forwarder_mgba.elf";
+    const elfUrl = `${base}/wasm/${elfName}`;
+    log(`[wasm] Fetching 3DS NATIVE_FIRM executable: ${elfName}`);
+    const elfResp = await fetch(elfUrl, { cache: "no-store" });
+    if (!elfResp.ok) {
+      throw new Error(
+        `Missing 3DS NATIVE_FIRM executable (${elfName}) in /public/wasm/.`
+      );
+    }
+    elfBytes = new Uint8Array(await elfResp.arrayBuffer());
+  }
+
+  // Stage 1: bannertool makebanner
+  log("[bannertool] Loading Emscripten WebAssembly module...");
+  const createBannertool = await loadEmscriptenFactory(`${base}/wasm/bannertool.js`);
+  const bannertool = await createBannertool({
+    locateFile: (file) => `${base}/wasm/${file}`,
+    noInitialRun: true,
+    print: (line) => log(`[bannertool] ${line}`),
+    printErr: (line) => log(`[bannertool:err] ${line}`),
+  });
+
+  ensureDir(bannertool.FS, "/work");
+  bannertool.FS.writeFile("/work/banner_256x128.png", request.bannerPng);
+  bannertool.FS.writeFile("/work/audio.wav", request.audioWav);
+
+  log(
+    "[bannertool] Executing: bannertool makebanner -i /work/banner_256x128.png -a /work/audio.wav -o /work/banner.bin"
+  );
+  const bannerExit = bannertool.callMain([
+    "makebanner",
+    "-i",
+    "/work/banner_256x128.png",
+    "-a",
+    "/work/audio.wav",
+    "-o",
+    "/work/banner.bin",
+  ]);
+  if (bannerExit !== 0) {
+    throw new Error(`bannertool exited with non-zero code ${bannerExit}.`);
+  }
+
+  const bannerBinBytes = new Uint8Array(bannertool.FS.readFile("/work/banner.bin"));
+  log(`[bannertool] Generated banner.bin (${bannerBinBytes.byteLength} bytes).`);
+
+  // Stage 2: makerom -f cia
+  log("[makerom] Loading Emscripten WebAssembly module...");
+  const createMakerom = await loadEmscriptenFactory(`${base}/wasm/makerom.js`);
+  const makerom = await createMakerom({
+    locateFile: (file) => `${base}/wasm/${file}`,
+    noInitialRun: true,
+    print: (line) => log(`[makerom] ${line}`),
+    printErr: (line) => log(`[makerom:err] ${line}`),
+  });
+
+  ensureDir(makerom.FS, "/work");
+  ensureDir(makerom.FS, "/work/romfs");
+
+  const stagedRsf = request.rsfText.replace(
+    /RootPath\s*:\s*"[^"]*"/,
+    'RootPath                : "/work/romfs"'
+  );
+
+  makerom.FS.writeFile("/work/template.rsf", stagedRsf);
+  makerom.FS.writeFile("/work/app.elf", elfBytes);
+  makerom.FS.writeFile("/work/icon.bin", request.iconBin);
+  makerom.FS.writeFile("/work/banner.bin", bannerBinBytes);
+
+  for (const [relPath, content] of Object.entries(request.romFsFiles)) {
+    makerom.FS.writeFile(`/work/${relPath}`, content);
+  }
+
+  // Self-contained mode (Option A): embed the .gba ROM directly into romfs/game.gba!
+  if (request.packagingMode === "standalone") {
+    if (!request.embeddedRomBytes || request.embeddedRomBytes.byteLength < 0xc0) {
+      throw new Error(
+        "Self-contained mode requires the loaded .gba ROM buffer inside the Web Worker."
+      );
+    }
+    log(
+      `[makerom] Embedding GBA ROM into /work/romfs/game.gba (${(request.embeddedRomBytes.byteLength / (1024 * 1024)).toFixed(2)} MB)...`
+    );
+    makerom.FS.writeFile("/work/romfs/game.gba", request.embeddedRomBytes);
+  }
+
+  log(
+    "[makerom] Executing: makerom -f cia -o /work/output.cia -rsf /work/template.rsf -elf /work/app.elf -icon /work/icon.bin -banner /work/banner.bin -exefslogo -target t"
+  );
+  const makeromExit = makerom.callMain([
+    "-f",
+    "cia",
+    "-o",
+    "/work/output.cia",
+    "-rsf",
+    "/work/template.rsf",
+    "-elf",
+    "/work/app.elf",
+    "-icon",
+    "/work/icon.bin",
+    "-banner",
+    "/work/banner.bin",
+    "-exefslogo",
+    "-target",
+    "t",
+  ]);
+  if (makeromExit !== 0) {
+    throw new Error(`makerom exited with non-zero code ${makeromExit}.`);
+  }
+
+  const ciaBytes = new Uint8Array(makerom.FS.readFile("/work/output.cia"));
+  log(
+    `[makerom] Packaged output.cia (${(ciaBytes.byteLength / (1024 * 1024)).toFixed(2)} MB).`
+  );
+
+  return {
+    ciaBytes,
+    bannerBinBytes,
+    logs,
+  };
+}

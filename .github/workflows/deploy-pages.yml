@@ -1,0 +1,165 @@
+name: Build WASM + 3DS Toolchain & Deploy GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build-wasm:
+    runs-on: ubuntu-latest
+    container:
+      image: emscripten/emsdk:3.1.74
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile bannertool.wasm & makerom.wasm
+        run: |
+          chmod +x scripts/build-wasm.sh
+          ./scripts/build-wasm.sh
+
+      - name: Upload WASM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-tools
+          path: |
+            public/wasm/bannertool.js
+            public/wasm/bannertool.wasm
+            public/wasm/makerom.js
+            public/wasm/makerom.wasm
+          if-no-files-found: error
+
+  build-3ds-elf:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitarm:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install 3ds-curl portlib & Python 3
+        run: |
+          dkp-pacman -S --needed --noconfirm 3ds-curl
+          apt-get update && apt-get install -y --no-install-recommends python3 git && rm -rf /var/lib/apt/lists/*
+
+      - name: Compile self-contained gpSP 3D ELF (romfs:/game.gba auto-boot)
+        run: |
+          set -euo pipefail
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITARM=$DEVKITPRO/devkitARM
+          export CTRULIB=$DEVKITPRO/libctru
+          export PATH="$DEVKITPRO/tools/bin:$DEVKITARM/bin:$PATH"
+
+          git clone --depth 1 https://github.com/bheppe/gpsp-3d.git /tmp/gpsp-3d
+          python3 scripts/patch-gpsp-romfs.py /tmp/gpsp-3d/gpsp3ds/source/main.c
+
+          make -C /tmp/gpsp-3d platform=ctr PROFILE=1 -j$(nproc)
+          mkdir -p /tmp/gpsp-3d/gpsp3ds/lib/lib /tmp/gpsp-3d/gpsp3ds/gen
+          cp /tmp/gpsp-3d/gpsp_libretro_ctr.a /tmp/gpsp-3d/gpsp3ds/lib/lib/libgpsp.a
+
+          pushd /tmp/gpsp-3d/gpsp3ds
+          picasso -o gen/uishader.shbin -h gen/uishader.shbin.h res/uishader.v.pica res/uishader.g.pica
+          (cd gen && raw2c uishader.shbin)
+          make -f gpsp3d.mk CORE=.. -j$(nproc)
+          mkdir -p "$GITHUB_WORKSPACE/out-elf"
+          cp gpsp3d.elf "$GITHUB_WORKSPACE/out-elf/gpsp_standalone.elf"
+          popd
+
+      - name: Compile lightweight gpSP 3D forwarder ELF
+        run: |
+          set -euo pipefail
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITARM=$DEVKITPRO/devkitARM
+          export CTRULIB=$DEVKITPRO/libctru
+          export PATH="$DEVKITPRO/tools/bin:$DEVKITARM/bin:$PATH"
+
+          git clone --depth 1 https://github.com/bheppe/iconmaker-3ds.git /tmp/iconmaker-3ds
+          make -C /tmp/iconmaker-3ds/forwarder
+          cp /tmp/iconmaker-3ds/forwarder/forwarder.elf "$GITHUB_WORKSPACE/out-elf/forwarder_gpsp.elf"
+          ls -lh "$GITHUB_WORKSPACE/out-elf"
+
+      - name: Upload 3DS ARM11 ELF artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm11-elfs
+          path: |
+            out-elf/gpsp_standalone.elf
+            out-elf/forwarder_gpsp.elf
+          if-no-files-found: error
+
+  build-site:
+    needs: [build-wasm, build-3ds-elf]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download compiled WASM tools into public/wasm
+        uses: actions/download-artifact@v4
+        with:
+          name: wasm-tools
+          path: public/wasm
+
+      - name: Download compiled 3DS ELFs into public/wasm
+        uses: actions/download-artifact@v4
+        with:
+          name: arm11-elfs
+          path: public/wasm
+
+      - name: Verify public/wasm contents
+        run: ls -lh public/wasm
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run unit tests & TypeScript check
+        run: |
+          pnpm test
+          pnpm typecheck
+
+      - name: Build static export for GitHub Pages
+        env:
+          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+        run: |
+          pnpm build
+          touch out/.nojekyll
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build-site
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
