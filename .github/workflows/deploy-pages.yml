@@ -24,6 +24,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Compile bannertool.wasm & makerom.wasm
+        shell: bash
         run: |
           chmod +x scripts/build-wasm.sh
           ./scripts/build-wasm.sh
@@ -53,6 +54,7 @@ jobs:
           apt-get update && apt-get install -y --no-install-recommends python3 git && rm -rf /var/lib/apt/lists/*
 
       - name: Compile self-contained gpSP 3D ELF (romfs:/game.gba auto-boot)
+        shell: bash
         run: |
           set -euo pipefail
           export DEVKITPRO=/opt/devkitpro
@@ -76,6 +78,7 @@ jobs:
           popd
 
       - name: Compile lightweight gpSP 3D forwarder ELF
+        shell: bash
         run: |
           set -euo pipefail
           export DEVKITPRO=/opt/devkitpro

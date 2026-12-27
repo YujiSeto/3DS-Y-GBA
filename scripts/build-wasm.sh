@@ -45,6 +45,8 @@ fi
 git -C "${WORK_DIR}/3ds-bannertool" checkout -q "${BANNERTOOL_REF}"
 
 pushd "${WORK_DIR}/3ds-bannertool" >/dev/null
+# Clang/Emscripten forbids initializing a VLA (`u8 pad[padLength] = {0};` where padLength <= 4)
+sed -i.bak 's/u8 pad\[padLength\] = {0};/u8 pad[4] = {0};/g' source/3ds/lz11.cpp
 em++ -std=c++17 \
   -DVERSION=\"1.2.3\" \
   -DSTBI_ONLY_PNG -DSTBI_NO_LINEAR -DSTBI_NO_STDIO \
