@@ -49,8 +49,13 @@ export interface CompiledStudioArtifacts {
   decodedIcon48Rgba: Uint8ClampedArray;
   /** Round-trip unswizzled 24x24 RGBA from `icon.bin` */
   decodedIcon24Rgba: Uint8ClampedArray;
-  /** Composed 256x128 banner RGBA for live top-screen preview */
+  /** Composed 256x128 banner RGBA for 2D fallback / Build Kit */
   bannerRgba: Uint8ClampedArray;
+  /** 256x128 front cartridge label RGBA rendered onto the 3D GBA Cartridge */
+  cartridgeLabelRgba: Uint8ClampedArray;
+  /** Resolved cartridge shell & lip RGB colors for both 3D CGFX and web 3D preview */
+  shellRgb: [number, number, number];
+  lipRgb: [number, number, number];
   /** Lossless PNGs ready for bannertool or Build Kit */
   icon48Png: Uint8Array;
   icon24Png: Uint8Array;

@@ -1,4 +1,4 @@
-name: Build WASM + 3DS Toolchain & Deploy GitHub Pages
+name: Build WASM + 3D CGFX + 3DS Toolchain & Deploy GitHub Pages
 
 on:
   push:
@@ -40,6 +40,33 @@ jobs:
             public/wasm/makerom.wasm
           if-no-files-found: error
 
+  build-cgfx:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build animated 3D GBA Cartridge CGFX model via pycgfx
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip install --quiet gltflib pillow
+          git clone --depth 1 https://github.com/skyfloogle/pycgfx.git /tmp/pycgfx
+          python3 scripts/make-cartridge3d.py /tmp/pycgfx out-cgfx/cartridge3d.cgfx
+          ls -lh out-cgfx/cartridge3d.cgfx
+
+      - name: Upload 3D Cartridge CGFX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cgfx-model
+          path: out-cgfx/cartridge3d.cgfx
+          if-no-files-found: error
+
   build-3ds-elf:
     runs-on: ubuntu-latest
     container:
@@ -53,7 +80,7 @@ jobs:
           dkp-pacman -S --needed --noconfirm 3ds-curl
           apt-get update && apt-get install -y --no-install-recommends python3 git && rm -rf /var/lib/apt/lists/*
 
-      - name: Compile self-contained gpSP 3D ELF (romfs:/game.gba auto-boot)
+      - name: Compile minimalist self-contained gpSP 3D ELF (romfs:/game.gba + VC menu)
         shell: bash
         run: |
           set -euo pipefail
@@ -101,7 +128,7 @@ jobs:
           if-no-files-found: error
 
   build-site:
-    needs: [build-wasm, build-3ds-elf]
+    needs: [build-wasm, build-cgfx, build-3ds-elf]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -111,6 +138,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: wasm-tools
+          path: public/wasm
+
+      - name: Download compiled 3D Cartridge CGFX into public/wasm
+        uses: actions/download-artifact@v4
+        with:
+          name: cgfx-model
           path: public/wasm
 
       - name: Download compiled 3DS ELFs into public/wasm

@@ -1,16 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Binary,
-  ChevronDown,
-  ChevronUp,
-  Cpu,
-  HardDrive,
-  Palette,
-  SlidersHorizontal,
-  Wrench,
-} from "lucide-react";
+import { Binary, Cpu, HardDrive, Palette, Wrench } from "lucide-react";
 import { ArtworkAudioStudio } from "@/components/ArtworkAudioStudio";
 import { BuildPipelinePanel } from "@/components/BuildPipelinePanel";
 import { DualScreenPreview } from "@/components/DualScreenPreview";
@@ -23,7 +14,6 @@ import {
 } from "@/components/QuickBuildCard";
 import {
   QuickRomHero,
-  SAMPLE_HEADER_PRESETS,
   type SampleHeaderPreset,
 } from "@/components/QuickRomHero";
 import { RomDropzonePanel } from "@/components/RomDropzonePanel";
@@ -71,7 +61,7 @@ const DEFAULT_FORWARDER_OPTIONS: ForwarderOptions = {
 };
 
 const DEFAULT_RSF_CONFIG: RsfConfig = {
-  title: "GBA Forwarder",
+  title: "GBA Game",
   companyCode: "00",
   productCode: "CTR-P-YGBA",
   uniqueId: 0xf4210,
@@ -94,8 +84,6 @@ export function ForwarderStudio() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
 
-  // Automatic client-side box art lookup toggle (enabled by default for 1-step UX)
-  const [autoFetchCover, setAutoFetchCover] = useState(true);
   const [coverState, setCoverState] = useState<CoverFetchState>({ status: "idle" });
 
   // ROM state
@@ -111,17 +99,17 @@ export function ForwarderStudio() {
     SMDH_REGION_FLAGS.REGION_FREE
   );
   const [smdhFlags, setSmdhFlags] = useState<number>(
-    SMDH_APP_FLAGS.VISIBLE | SMDH_APP_FLAGS.RECORD_USAGE
+    SMDH_APP_FLAGS.VISIBLE | SMDH_APP_FLAGS.ALLOW_3D | SMDH_APP_FLAGS.RECORD_USAGE
   );
   const [dither, setDither] = useState(true);
   const [backgroundHex, setBackgroundHex] = useState("#10131C");
 
-  // Icon, Banner & Audio state
+  // Icon (bottom screen = Box Art), 3D Cartridge Banner (top screen = Cartridge Art), & Audio
   const [iconPreset, setIconPreset] = useState<IconFramePreset>("box-art");
   const [bannerTheme, setBannerTheme] = useState<BannerThemeId>("auto-cover");
   const [scaling, setScaling] = useState<ScalingFilter>("smooth");
   const [bannerSubtitle, setBannerSubtitle] = useState("");
-  const [showEngineBadge, setShowEngineBadge] = useState(true);
+  const [showEngineBadge, setShowEngineBadge] = useState(false);
   const [customArtwork, setCustomArtwork] = useState<RgbaImage | null>(null);
   const [cartridgeArtwork, setCartridgeArtwork] = useState<RgbaImage | null>(null);
   const [customArtworkName, setCustomArtworkName] = useState<string | null>(null);
@@ -135,7 +123,7 @@ export function ForwarderStudio() {
   );
   const [rsf, setRsf] = useState<RsfConfig>(DEFAULT_RSF_CONFIG);
 
-  // Local optional ELF stub & WASM status
+  // WASM toolchain status & optional local ELF override
   const [wasmStatus, setWasmStatus] = useState<WasmToolchainStatus | null>(null);
   const [customElfBytes, setCustomElfBytes] = useState<Uint8Array | null>(null);
   const [customElfName, setCustomElfName] = useState<string | null>(null);
@@ -155,6 +143,11 @@ export function ForwarderStudio() {
     setLogs((prev) => [...prev.slice(-30), `[${stamp}] ${line}`]);
   }, []);
 
+  const getWasmBaseUrl = useCallback(() => {
+    const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
+    return `${window.location.origin}${basePath}`;
+  }, []);
+
   const triggerCoverLookup = useCallback(
     async (info: GbaRomInfo) => {
       coverAbortRef.current?.abort();
@@ -162,9 +155,6 @@ export function ForwarderStudio() {
       coverAbortRef.current = controller;
 
       setCoverState({ status: "loading" });
-      appendLog(
-        `Looking up official title & box art for Game Code "${info.gameCode}"...`
-      );
 
       try {
         const result = await lookupGbaMetadataAndBoxart({
@@ -178,9 +168,8 @@ export function ForwarderStudio() {
         if (result.officialTitle) {
           const cleanTitle = result.officialTitle.slice(0, 63);
           setShortTitle(cleanTitle);
-          setLongTitle(`${cleanTitle} — NATIVE_FIRM GBA`.slice(0, 127));
+          setLongTitle(cleanTitle);
           setRsf((prev) => ({ ...prev, title: cleanTitle.slice(0, 64) }));
-          appendLog(`Resolved official title: "${result.officialTitle}".`);
         }
 
         if (result.boxartBlob) {
@@ -192,31 +181,22 @@ export function ForwarderStudio() {
           ]);
           if (controller.signal.aborted) return;
           setCustomArtwork(decodedBox);
-          setCartridgeArtwork(decodedTitle);
+          setCartridgeArtwork(decodedTitle ?? decodedBox);
           setCustomArtworkName(result.matchedCandidate ?? `${info.gameCode}.png`);
           setIconPreset("box-art");
           setBannerTheme("auto-cover");
           setCoverState({
             status: "found",
-            label: decodedTitle
-              ? `${result.matchedCandidate ?? info.gameCode} (Box + Cartridge Art)`
-              : result.matchedCandidate ?? info.gameCode,
+            label: result.matchedCandidate ?? info.gameCode,
           });
-          appendLog(
-            `Fetched official box art (${decodedBox.width}×${decodedBox.height})${decodedTitle ? " + 3:2 cartridge label art" : ""} via Libretro.`
-          );
         } else {
           setCustomArtwork(null);
           setCartridgeArtwork(null);
           setCustomArtworkName(null);
-          setIconPreset("cartridge");
           setCoverState({
             status: "fallback",
-            reason: "No retail cover found — using GBA cartridge art",
+            reason: "Using generated artwork",
           });
-          appendLog(
-            `No retail cover found for "${info.gameCode}". Using procedural GBA artwork.`
-          );
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
@@ -224,29 +204,21 @@ export function ForwarderStudio() {
         }
         setCoverState({
           status: "fallback",
-          reason: "Offline or lookup unavailable — using local art",
+          reason: "Using local artwork",
         });
-        appendLog(
-          `Cover lookup skipped: ${err instanceof Error ? err.message : String(err)}`
-        );
       }
     },
-    [appendLog]
+    []
   );
 
   const applyParsedRom = useCallback(
-    (info: GbaRomInfo, elapsedMs: number, shouldFetchCover: boolean) => {
+    (info: GbaRomInfo, elapsedMs: number) => {
       setRomInfo(info);
       setCustomArtwork(null);
       setCartridgeArtwork(null);
       setCustomArtworkName(null);
       setShortTitle(info.suggestedDisplayTitle.slice(0, 63));
-      setLongTitle(
-        `${info.suggestedDisplayTitle} (${info.gameCode}) — NATIVE_FIRM GBA`.slice(
-          0,
-          127
-        )
-      );
+      setLongTitle(info.suggestedDisplayTitle.slice(0, 127));
       setPublisher(info.publisherName.slice(0, 63));
       setBannerSubtitle(info.publisherName.slice(0, 32));
       setForwarder((prev) => ({
@@ -263,27 +235,11 @@ export function ForwarderStudio() {
         productCode: info.suggestedProductCode,
         uniqueId: info.suggestedUniqueId,
       }));
-      appendLog(
-        `Parsed "${info.fileName}" [${info.gameCode}] (${info.saveType}) in ${elapsedMs}ms.`
-      );
-
-      if (shouldFetchCover) {
-        void triggerCoverLookup(info);
-      } else {
-        setIconPreset("cartridge");
-        setCoverState({
-          status: "fallback",
-          reason: "Auto-cover disabled (air-gapped offline mode)",
-        });
-      }
+      appendLog(`Parsed "${info.fileName}" [${info.gameCode}] in ${elapsedMs}ms.`);
+      void triggerCoverLookup(info);
     },
     [appendLog, triggerCoverLookup]
   );
-
-  const getWasmBaseUrl = useCallback(() => {
-    const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
-    return `${window.location.origin}${basePath}`;
-  }, []);
 
   const refreshWasmStatus = useCallback(async () => {
     const client = workerRef.current;
@@ -291,14 +247,11 @@ export function ForwarderStudio() {
     try {
       const status = await client.probeWasm(getWasmBaseUrl());
       setWasmStatus(status);
-    } catch (err) {
-      appendLog(
-        `WASM probe skipped: ${err instanceof Error ? err.message : String(err)}`
-      );
+    } catch {
+      // Ignore offline probe error
     }
-  }, [appendLog, getWasmBaseUrl]);
+  }, [getWasmBaseUrl]);
 
-  // Initialize dedicated Web Worker & probe /public/wasm/ once on mount
   useEffect(() => {
     const client = new StudioWorkerClient();
     workerRef.current = client;
@@ -307,7 +260,7 @@ export function ForwarderStudio() {
       .probeWasm(getWasmBaseUrl())
       .then((status) => setWasmStatus(status))
       .catch(() => {
-        // Ignore probe errors if offline
+        // Ignore offline probe error
       });
 
     return () => {
@@ -331,14 +284,14 @@ export function ForwarderStudio() {
           makerCode: preset.makerCode,
           fileName: preset.fileName,
         });
-        applyParsedRom(info, elapsedMs, autoFetchCover);
+        applyParsedRom(info, elapsedMs);
       } catch (err) {
         setParseError(err instanceof Error ? err.message : String(err));
       } finally {
         setIsParsingRom(false);
       }
     },
-    [applyParsedRom, autoFetchCover]
+    [applyParsedRom]
   );
 
   const handleSelectRomFile = useCallback(
@@ -350,14 +303,14 @@ export function ForwarderStudio() {
       setBuildError(null);
       try {
         const { romInfo: info, elapsedMs } = await client.parseRomFile(file);
-        applyParsedRom(info, elapsedMs, autoFetchCover);
+        applyParsedRom(info, elapsedMs);
       } catch (err) {
         setParseError(err instanceof Error ? err.message : String(err));
       } finally {
         setIsParsingRom(false);
       }
     },
-    [applyParsedRom, autoFetchCover]
+    [applyParsedRom]
   );
 
   const handleResetRom = useCallback(() => {
@@ -427,7 +380,6 @@ export function ForwarderStudio() {
     rsf,
   ]);
 
-  // Debounced live artifact build inside Web Worker whenever studio settings change
   useEffect(() => {
     if (!studioParams || !workerRef.current) return;
     const seq = ++buildSequenceRef.current;
@@ -452,23 +404,33 @@ export function ForwarderStudio() {
     return () => window.clearTimeout(timer);
   }, [studioParams]);
 
-  const handleUploadArtwork = useCallback(
+  const handleUploadCartridgeArt = useCallback(
+    async (file: File) => {
+      try {
+        coverAbortRef.current?.abort();
+        const decoded = await decodeLocalImageFile(file, 512);
+        setCartridgeArtwork(decoded);
+        setCoverState({ status: "custom", label: file.name });
+      } catch (err) {
+        setBuildError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    []
+  );
+
+  const handleUploadBoxIconArt = useCallback(
     async (file: File) => {
       try {
         coverAbortRef.current?.abort();
         const decoded = await decodeLocalImageFile(file, 512);
         setCustomArtwork(decoded);
-        setCartridgeArtwork(decoded);
         setCustomArtworkName(file.name);
         setCoverState({ status: "custom", label: file.name });
-        appendLog(
-          `Loaded custom local cover "${file.name}" (${decoded.width}×${decoded.height}).`
-        );
       } catch (err) {
         setBuildError(err instanceof Error ? err.message : String(err));
       }
     },
-    [appendLog]
+    []
   );
 
   const handleUploadWav = useCallback(
@@ -480,8 +442,8 @@ export function ForwarderStudio() {
         setCustomWavName(file.name);
         appendLog(
           meta.valid
-            ? `Loaded custom WAV "${file.name}" (${meta.sampleRate}Hz, ${meta.durationSeconds.toFixed(2)}s).`
-            : `WAV validation failed for "${file.name}": ${meta.error}`
+            ? `Loaded custom WAV "${file.name}".`
+            : `WAV validation error: ${meta.error}`
         );
       } catch (err) {
         setBuildError(err instanceof Error ? err.message : String(err));
@@ -496,14 +458,11 @@ export function ForwarderStudio() {
         const bytes = new Uint8Array(await file.arrayBuffer());
         setCustomElfBytes(bytes);
         setCustomElfName(file.name);
-        appendLog(
-          `Attached local NATIVE_FIRM forwarder stub "${file.name}" (${bytes.byteLength} bytes).`
-        );
       } catch (err) {
         setBuildError(err instanceof Error ? err.message : String(err));
       }
     },
-    [appendLog]
+    []
   );
 
   const handleRandomizeUniqueId = useCallback(() => {
@@ -516,8 +475,8 @@ export function ForwarderStudio() {
     if (!client || !studioParams) return;
     setIsBuilding(true);
     setBuildError(null);
-    setProgressPercent(10);
-    setProgressMessage("Packaging Build Kit (.zip) in Web Worker...");
+    setProgressPercent(15);
+    setProgressMessage("Packaging Build Kit...");
 
     try {
       const result = await client.exportBuildKit(
@@ -530,13 +489,8 @@ export function ForwarderStudio() {
         }
       );
       downloadLocalBlob(result.zipBytes, result.fileName, "application/zip");
-      appendLog(
-        `Exported ${result.fileName} (${result.zipBytes.byteLength} bytes) in ${result.elapsedMs}ms.`
-      );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setBuildError(msg);
-      appendLog(`Build Kit export error: ${msg}`);
+      setBuildError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsBuilding(false);
     }
@@ -547,8 +501,8 @@ export function ForwarderStudio() {
     if (!client || !studioParams) return;
     setIsBuilding(true);
     setBuildError(null);
-    setProgressPercent(10);
-    setProgressMessage("Running bannertool + makerom in WebAssembly...");
+    setProgressPercent(15);
+    setProgressMessage("Building 3D banner & .cia...");
 
     try {
       const result = await client.buildCiaWithWasm(
@@ -566,13 +520,8 @@ export function ForwarderStudio() {
         result.fileName,
         "application/octet-stream"
       );
-      appendLog(
-        `Compiled ${result.fileName} (${result.ciaBytes.byteLength} bytes) via WASM in ${result.elapsedMs}ms.`
-      );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setBuildError(msg);
-      appendLog(`WASM CIA error: ${msg}`);
+      setBuildError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsBuilding(false);
     }
@@ -595,38 +544,31 @@ export function ForwarderStudio() {
     <div className="flex min-h-screen flex-col">
       <StudioHeader
         hasLoadedRom={Boolean(romInfo)}
-        onLoadDemo={() => void handleLoadSample(SAMPLE_HEADER_PRESETS[0]!)}
         onResetRom={handleResetRom}
         onOpenPrivacyAudit={() => setPrivacyOpen(true)}
         isBusy={isParsingRom || isBuilding}
       />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
         {!romInfo ? (
           <QuickRomHero
-            autoFetchCover={autoFetchCover}
             isParsing={isParsingRom}
             parseError={parseError}
-            onToggleAutoFetchCover={setAutoFetchCover}
             onSelectRomFile={(file) => void handleSelectRomFile(file)}
             onSelectSample={(preset) => void handleLoadSample(preset)}
           />
         ) : (
           <div className="space-y-6">
-            {/* Streamlined 2-Column Ready-to-Build Stage */}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Minimalist 2-Column Studio Stage */}
+            <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
               <div className="lg:col-span-5">
                 <DualScreenPreview
-                  bannerRgba={artifacts?.bannerRgba ?? null}
+                  cartridgeLabelRgba={artifacts?.cartridgeLabelRgba ?? null}
+                  shellRgb={artifacts?.shellRgb ?? [70, 74, 126]}
+                  lipRgb={artifacts?.lipRgb ?? [104, 108, 160]}
                   icon48Rgba={artifacts?.decodedIcon48Rgba ?? null}
-                  icon24Rgba={artifacts?.decodedIcon24Rgba ?? null}
                   audioWav={artifacts?.audioWav ?? null}
-                  audioMeta={artifacts?.audioMeta ?? null}
                   shortTitle={shortTitle}
-                  publisher={publisher}
-                  titleId={currentTitleId}
-                  core={forwarder.core}
-                  workerElapsedMs={artifacts?.elapsedMs ?? null}
                 />
               </div>
 
@@ -634,15 +576,8 @@ export function ForwarderStudio() {
                 <QuickBuildCard
                   romInfo={romInfo}
                   shortTitle={shortTitle}
-                  publisher={publisher}
-                  packagingMode={forwarder.packagingMode}
-                  core={forwarder.core}
-                  sdRomPath={forwarder.sdRomPath}
-                  titleId={currentTitleId}
-                  iconPreset={iconPreset}
                   bannerTheme={bannerTheme}
                   coverState={coverState}
-                  autoFetchCover={autoFetchCover}
                   wasmStatus={wasmStatus}
                   hasTargetElf={hasTargetElf}
                   canExport={canExport}
@@ -650,31 +585,15 @@ export function ForwarderStudio() {
                   progressPercent={progressPercent}
                   progressMessage={progressMessage}
                   buildError={buildError}
+                  showAdvanced={showAdvanced}
                   onChangeShortTitle={(val) => {
                     setShortTitle(val);
-                    setLongTitle(`${val} — NATIVE_FIRM GBA`.slice(0, 127));
+                    setLongTitle(val.slice(0, 127));
                   }}
-                  onChangePublisher={(val) => {
-                    setPublisher(val);
-                    setBannerSubtitle(val.slice(0, 32));
-                  }}
-                  onChangePackagingMode={(packagingMode) =>
-                    setForwarder((prev) => ({ ...prev, packagingMode }))
-                  }
-                  onChangeSdRomPath={(sdRomPath) =>
-                    setForwarder((prev) => ({ ...prev, sdRomPath }))
-                  }
-                  onChangeIconPreset={setIconPreset}
                   onChangeBannerTheme={setBannerTheme}
                   onSelectNewRom={(file) => void handleSelectRomFile(file)}
-                  onUploadCover={(file) => void handleUploadArtwork(file)}
-                  onRetryCoverFetch={() => void triggerCoverLookup(romInfo)}
-                  onToggleAutoFetchCover={(enabled) => {
-                    setAutoFetchCover(enabled);
-                    if (enabled && romInfo) {
-                      void triggerCoverLookup(romInfo);
-                    }
-                  }}
+                  onUploadCartridgeArt={(file) => void handleUploadCartridgeArt(file)}
+                  onUploadBoxIconArt={(file) => void handleUploadBoxIconArt(file)}
                   onGeneratePrimary={() => {
                     if (isDirectCiaReady) {
                       void handleBuildWasmCia();
@@ -682,226 +601,188 @@ export function ForwarderStudio() {
                       void handleExportBuildKit();
                     }
                   }}
-                  onExportBuildKit={() => void handleExportBuildKit()}
                   onOpenInstallGuide={() => setInstallGuideOpen(true)}
+                  onToggleAdvanced={() => setShowAdvanced((prev) => !prev)}
                 />
               </div>
             </div>
 
-            {/* Collapsible Customize & Advanced Settings Drawer */}
-            <div className="rounded-2xl border border-slate-800/90 bg-[#121621]/90 shadow-lg">
-              <button
-                type="button"
-                onClick={() => setShowAdvanced((prev) => !prev)}
-                className="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-slate-800/30"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800/80 text-indigo-300">
-                    <SlidersHorizontal className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="font-display text-sm font-semibold text-slate-100">
-                      Customize &amp; Advanced Settings
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      Icon frames, banner themes, jingle audio, SMDH 0x36C0 hex inspector, RSF, and WASM tools
-                    </p>
-                  </div>
+            {/* Power-User Advanced Drawer (Hidden Completely Until Requested) */}
+            {showAdvanced ? (
+              <section className="rounded-3xl border border-slate-800/80 bg-[#121621]/90 p-5 shadow-lg">
+                <div className="mb-5 flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3.5">
+                  {(
+                    [
+                      {
+                        id: "visuals" as AdvancedTab,
+                        label: "Icon, Banner & Audio",
+                        icon: Palette,
+                      },
+                      {
+                        id: "smdh" as AdvancedTab,
+                        label: "SMDH & Hex",
+                        icon: Binary,
+                      },
+                      {
+                        id: "forwarder" as AdvancedTab,
+                        label: "Emulator & RSF",
+                        icon: Cpu,
+                      },
+                      {
+                        id: "pipeline" as AdvancedTab,
+                        label: "WASM & Exports",
+                        icon: Wrench,
+                      },
+                      {
+                        id: "header" as AdvancedTab,
+                        label: "ROM Header",
+                        icon: HardDrive,
+                      },
+                    ] as const
+                  ).map((tab) => {
+                    const Icon = tab.icon;
+                    const active = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                          active
+                            ? "border-indigo-400/70 bg-indigo-500/15 text-indigo-100"
+                            : "border-transparent bg-[#0D1018] text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-                {showAdvanced ? (
-                  <ChevronUp className="h-5 w-5 text-slate-400" />
+
+                {activeTab === "visuals" ? (
+                  <ArtworkAudioStudio
+                    iconPreset={iconPreset}
+                    bannerTheme={bannerTheme}
+                    scaling={scaling}
+                    dither={dither}
+                    backgroundHex={backgroundHex}
+                    bannerSubtitle={bannerSubtitle}
+                    showEngineBadge={showEngineBadge}
+                    customArtworkName={customArtworkName}
+                    jinglePreset={jinglePreset}
+                    customWavName={customWavName}
+                    audioMeta={artifacts?.audioMeta ?? null}
+                    onChangeIconPreset={setIconPreset}
+                    onChangeBannerTheme={setBannerTheme}
+                    onChangeScaling={setScaling}
+                    onChangeDither={setDither}
+                    onChangeBackgroundHex={setBackgroundHex}
+                    onChangeBannerSubtitle={setBannerSubtitle}
+                    onChangeShowEngineBadge={setShowEngineBadge}
+                    onUploadArtwork={(file) => void handleUploadBoxIconArt(file)}
+                    onClearArtwork={() => {
+                      setCustomArtwork(null);
+                      setCartridgeArtwork(null);
+                      setCustomArtworkName(null);
+                    }}
+                    onChangeJinglePreset={setJinglePreset}
+                    onUploadWav={(file) => void handleUploadWav(file)}
+                    onClearWav={() => {
+                      setCustomWavBytes(null);
+                      setCustomWavName(null);
+                    }}
+                  />
+                ) : activeTab === "smdh" ? (
+                  <SmdhMetadataPanel
+                    shortTitle={shortTitle}
+                    longTitle={longTitle}
+                    publisher={publisher}
+                    regionLockout={regionLockout}
+                    flags={smdhFlags}
+                    iconBin={artifacts?.iconBin ?? null}
+                    onChangeShortTitle={setShortTitle}
+                    onChangeLongTitle={setLongTitle}
+                    onChangePublisher={setPublisher}
+                    onChangeRegionLockout={setRegionLockout}
+                    onChangeFlags={setSmdhFlags}
+                  />
+                ) : activeTab === "forwarder" ? (
+                  <ForwarderRsfPanel
+                    forwarder={forwarder}
+                    rsf={rsf}
+                    titleId={currentTitleId}
+                    rsfText={artifacts?.rsfText ?? ""}
+                    rsfValidation={artifacts?.rsfValidation ?? null}
+                    romFsFiles={artifacts?.romFsFiles ?? null}
+                    onChangeForwarder={(patch) =>
+                      setForwarder((prev) => ({ ...prev, ...patch }))
+                    }
+                    onChangeRsf={(patch) =>
+                      setRsf((prev) => ({ ...prev, ...patch }))
+                    }
+                    onRandomizeUniqueId={handleRandomizeUniqueId}
+                  />
+                ) : activeTab === "pipeline" ? (
+                  <BuildPipelinePanel
+                    packagingMode={forwarder.packagingMode}
+                    core={forwarder.core}
+                    wasmStatus={wasmStatus}
+                    customElfName={customElfName}
+                    canExport={canExport}
+                    isBuilding={isBuilding}
+                    progressPercent={progressPercent}
+                    progressMessage={progressMessage}
+                    logs={logs}
+                    buildError={buildError}
+                    onRefreshWasm={() => void refreshWasmStatus()}
+                    onSelectElfFile={(file) => void handleSelectElfFile(file)}
+                    onClearElfFile={() => {
+                      setCustomElfBytes(null);
+                      setCustomElfName(null);
+                    }}
+                    onExportBuildKit={() => void handleExportBuildKit()}
+                    onBuildWasmCia={() => void handleBuildWasmCia()}
+                    onDownloadIconBin={() => {
+                      if (artifacts) {
+                        downloadLocalBlob(artifacts.iconBin, "icon.bin");
+                      }
+                    }}
+                    onDownloadBannerPng={() => {
+                      if (artifacts) {
+                        downloadLocalBlob(
+                          artifacts.bannerPng,
+                          "banner_256x128.png",
+                          "image/png"
+                        );
+                      }
+                    }}
+                    onDownloadRsf={() => {
+                      if (artifacts?.rsfText) {
+                        downloadLocalBlob(
+                          artifacts.rsfText,
+                          "template.rsf",
+                          "text/yaml"
+                        );
+                      }
+                    }}
+                  />
                 ) : (
-                  <ChevronDown className="h-5 w-5 text-slate-400" />
+                  <RomDropzonePanel
+                    romInfo={romInfo}
+                    onSelectRomFile={(file) => void handleSelectRomFile(file)}
+                    onLoadDemo={() => {
+                      if (romInfo) void triggerCoverLookup(romInfo);
+                    }}
+                    isParsing={isParsingRom}
+                    parseError={parseError}
+                  />
                 )}
-              </button>
-
-              {showAdvanced ? (
-                <div className="border-t border-slate-800 p-5">
-                  <div className="mb-5 flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3.5">
-                    {(
-                      [
-                        {
-                          id: "visuals" as AdvancedTab,
-                          label: "Icon, Banner & Audio",
-                          icon: Palette,
-                        },
-                        {
-                          id: "smdh" as AdvancedTab,
-                          label: "SMDH & 0x36C0 Hex",
-                          icon: Binary,
-                        },
-                        {
-                          id: "forwarder" as AdvancedTab,
-                          label: "NATIVE_FIRM & RSF",
-                          icon: Cpu,
-                        },
-                        {
-                          id: "pipeline" as AdvancedTab,
-                          label: "WASM & Downloads",
-                          icon: Wrench,
-                        },
-                        {
-                          id: "header" as AdvancedTab,
-                          label: "GBA Header",
-                          icon: HardDrive,
-                        },
-                      ] as const
-                    ).map((tab) => {
-                      const Icon = tab.icon;
-                      const active = activeTab === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setActiveTab(tab.id)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                            active
-                              ? "border-indigo-400/70 bg-indigo-500/15 text-indigo-100"
-                              : "border-transparent bg-[#0D1018] text-slate-400 hover:border-slate-700 hover:text-slate-200"
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5" />
-                          <span>{tab.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {activeTab === "visuals" ? (
-                    <ArtworkAudioStudio
-                      iconPreset={iconPreset}
-                      bannerTheme={bannerTheme}
-                      scaling={scaling}
-                      dither={dither}
-                      backgroundHex={backgroundHex}
-                      bannerSubtitle={bannerSubtitle}
-                      showEngineBadge={showEngineBadge}
-                      customArtworkName={customArtworkName}
-                      jinglePreset={jinglePreset}
-                      customWavName={customWavName}
-                      audioMeta={artifacts?.audioMeta ?? null}
-                      onChangeIconPreset={setIconPreset}
-                      onChangeBannerTheme={setBannerTheme}
-                      onChangeScaling={setScaling}
-                      onChangeDither={setDither}
-                      onChangeBackgroundHex={setBackgroundHex}
-                      onChangeBannerSubtitle={setBannerSubtitle}
-                      onChangeShowEngineBadge={setShowEngineBadge}
-                      onUploadArtwork={(file) => void handleUploadArtwork(file)}
-                      onClearArtwork={() => {
-                        setCustomArtwork(null);
-                        setCustomArtworkName(null);
-                        setIconPreset("cartridge");
-                        setCoverState({
-                          status: "fallback",
-                          reason: "Reset to procedural GBA artwork",
-                        });
-                      }}
-                      onChangeJinglePreset={setJinglePreset}
-                      onUploadWav={(file) => void handleUploadWav(file)}
-                      onClearWav={() => {
-                        setCustomWavBytes(null);
-                        setCustomWavName(null);
-                      }}
-                    />
-                  ) : activeTab === "smdh" ? (
-                    <SmdhMetadataPanel
-                      shortTitle={shortTitle}
-                      longTitle={longTitle}
-                      publisher={publisher}
-                      regionLockout={regionLockout}
-                      flags={smdhFlags}
-                      iconBin={artifacts?.iconBin ?? null}
-                      onChangeShortTitle={setShortTitle}
-                      onChangeLongTitle={setLongTitle}
-                      onChangePublisher={setPublisher}
-                      onChangeRegionLockout={setRegionLockout}
-                      onChangeFlags={setSmdhFlags}
-                    />
-                  ) : activeTab === "forwarder" ? (
-                    <ForwarderRsfPanel
-                      forwarder={forwarder}
-                      rsf={rsf}
-                      titleId={currentTitleId}
-                      rsfText={artifacts?.rsfText ?? ""}
-                      rsfValidation={artifacts?.rsfValidation ?? null}
-                      romFsFiles={artifacts?.romFsFiles ?? null}
-                      onChangeForwarder={(patch) =>
-                        setForwarder((prev) => ({ ...prev, ...patch }))
-                      }
-                      onChangeRsf={(patch) =>
-                        setRsf((prev) => ({ ...prev, ...patch }))
-                      }
-                      onRandomizeUniqueId={handleRandomizeUniqueId}
-                    />
-                  ) : activeTab === "pipeline" ? (
-                    <BuildPipelinePanel
-                      packagingMode={forwarder.packagingMode}
-                      core={forwarder.core}
-                      wasmStatus={wasmStatus}
-                      customElfName={customElfName}
-                      canExport={canExport}
-                      isBuilding={isBuilding}
-                      progressPercent={progressPercent}
-                      progressMessage={progressMessage}
-                      logs={logs}
-                      buildError={buildError}
-                      onRefreshWasm={() => void refreshWasmStatus()}
-                      onSelectElfFile={(file) => void handleSelectElfFile(file)}
-                      onClearElfFile={() => {
-                        setCustomElfBytes(null);
-                        setCustomElfName(null);
-                      }}
-                      onExportBuildKit={() => void handleExportBuildKit()}
-                      onBuildWasmCia={() => void handleBuildWasmCia()}
-                      onDownloadIconBin={() => {
-                        if (artifacts) {
-                          downloadLocalBlob(artifacts.iconBin, "icon.bin");
-                        }
-                      }}
-                      onDownloadBannerPng={() => {
-                        if (artifacts) {
-                          downloadLocalBlob(
-                            artifacts.bannerPng,
-                            "banner_256x128.png",
-                            "image/png"
-                          );
-                        }
-                      }}
-                      onDownloadRsf={() => {
-                        if (artifacts?.rsfText) {
-                          downloadLocalBlob(
-                            artifacts.rsfText,
-                            "template.rsf",
-                            "text/yaml"
-                          );
-                        }
-                      }}
-                    />
-                  ) : (
-                    <RomDropzonePanel
-                      romInfo={romInfo}
-                      onSelectRomFile={(file) => void handleSelectRomFile(file)}
-                      onLoadDemo={() =>
-                        void handleLoadSample(SAMPLE_HEADER_PRESETS[0]!)
-                      }
-                      isParsing={isParsingRom}
-                      parseError={parseError}
-                    />
-                  )}
-                </div>
-              ) : null}
-            </div>
+              </section>
+            ) : null}
           </div>
         )}
       </main>
-
-      <footer className="border-t border-slate-800/70 bg-[#0A0C12] py-4">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 font-mono text-[11px] text-slate-500 sm:px-6">
-          <span>3DS Y GBA • 100% Client-Side 3DS NATIVE_FIRM GBA Forwarder Studio</span>
-          <span>SMDH 0x36C0 (PICA200 RGB565 Morton) • bannertool &amp; makerom</span>
-        </div>
-      </footer>
 
       <PrivacyAuditModal
         isOpen={privacyOpen}
@@ -912,7 +793,7 @@ export function ForwarderStudio() {
         isOpen={installGuideOpen}
         ciaFileName={buildCiaFileName(
           rsf.productCode,
-          shortTitle || romInfo?.suggestedDisplayTitle || "GBA_Forwarder"
+          shortTitle || romInfo?.suggestedDisplayTitle || "GBA_Game"
         )}
         packagingMode={forwarder.packagingMode}
         sdRomPath={forwarder.sdRomPath}

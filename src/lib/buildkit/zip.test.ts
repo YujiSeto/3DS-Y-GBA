@@ -47,7 +47,8 @@ describe("RSF, PNG, WAV, and Build Kit ZIP Pipeline", () => {
       const meta = inspectWavBuffer(wav);
       expect(meta.valid).toBe(true);
       expect(meta.bitsPerSample).toBe(16);
-      expect(meta.channels).toBe(1);
+      expect(meta.channels).toBe(2);
+      expect(meta.sampleRate).toBe(32000);
       expect(meta.durationSeconds).toBeLessThanOrEqual(3.0);
     }
   });
@@ -138,6 +139,7 @@ describe("RSF, PNG, WAV, and Build Kit ZIP Pipeline", () => {
     );
     expect(romFsFiles["romfs/path.txt"]).toBe("sdmc:/roms/gba/solar_drift_demo.gba\n");
     expect(romFsFiles["romfs/save_id.txt"]).toContain("ASDE_SOLAR_DRIFT");
+    expect(romFsFiles["romfs/title.txt"]).toBe("SOLAR DRIFT\n");
 
     const { zipBytes, fileName } = buildForwarderKitZip({
       romInfo,
@@ -161,7 +163,7 @@ describe("RSF, PNG, WAV, and Build Kit ZIP Pipeline", () => {
     expect(zipView.getUint32(0, true)).toBe(0x04034b50);
     // End of Central Directory signature at last 22 bytes (PK\x05\x06)
     expect(zipView.getUint32(zipBytes.length - 22, true)).toBe(0x06054b50);
-    // Expected 16 files packaged in Build Kit (includes romfs/save_id.txt, romfs/path.txt, serve-qr.mjs)
-    expect(zipView.getUint16(zipBytes.length - 12, true)).toBe(16);
+    // Expected 17 files packaged in Build Kit (includes romfs/title.txt, romfs/save_id.txt, romfs/path.txt, serve-qr.mjs)
+    expect(zipView.getUint16(zipBytes.length - 12, true)).toBe(17);
   });
 });

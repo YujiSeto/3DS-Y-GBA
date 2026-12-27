@@ -37,6 +37,8 @@ export interface ForwarderOptions {
 }
 
 export interface ForwarderRomFsFiles {
+  /** Human-readable game title displayed in the minimalist 3DS bottom screen (`romfs:/title.txt`) */
+  "romfs/title.txt": string;
   /** Unique save filename stem consumed by self-contained gpSP 3D (`romfs:/save_id.txt`) */
   "romfs/save_id.txt": string;
   /** Plaintext single-line ROM path consumed by gpSP 3D forwarder stubs (`romfs:/path.txt`) */
@@ -154,7 +156,12 @@ export function generateForwarderRomFsFiles(
       .replace(/^_+|_+$/g, "")
       .slice(0, 48) || "gba_game";
 
+  const cleanDisplayTitle =
+    metadata.gameTitle.replace(/[\r\n]+/g, " ").trim().slice(0, 64) ||
+    "GBA Game";
+
   return {
+    "romfs/title.txt": `${cleanDisplayTitle}\n`,
     "romfs/save_id.txt": `${safeSaveStem}\n`,
     "romfs/path.txt": `${romPath}\n`,
     "romfs/rom_path.txt": `${romPath}\n`,

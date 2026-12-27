@@ -5,23 +5,15 @@ import {
   AlertTriangle,
   Archive,
   BookOpen,
-  CheckCircle2,
-  Cpu,
   Download,
-  Globe,
   Image as ImageIcon,
   Loader2,
-  RefreshCw,
+  SlidersHorizontal,
   Sparkles,
   Upload,
 } from "lucide-react";
-import type { ForwarderCore, PackagingMode } from "@/lib/forwarder/config";
 import type { GbaRomInfo } from "@/lib/gba/parser";
-import {
-  BANNER_THEMES,
-  type BannerThemeId,
-  type IconFramePreset,
-} from "@/lib/imaging/composer";
+import { BANNER_THEMES, type BannerThemeId } from "@/lib/imaging/composer";
 import type { WasmToolchainStatus } from "@/lib/wasm/pipeline";
 
 export type CoverFetchState =
@@ -34,15 +26,8 @@ export type CoverFetchState =
 interface QuickBuildCardProps {
   romInfo: GbaRomInfo;
   shortTitle: string;
-  publisher: string;
-  packagingMode: PackagingMode;
-  core: ForwarderCore;
-  sdRomPath: string;
-  titleId: string;
-  iconPreset: IconFramePreset;
   bannerTheme: BannerThemeId;
   coverState: CoverFetchState;
-  autoFetchCover: boolean;
   wasmStatus: WasmToolchainStatus | null;
   hasTargetElf: boolean;
   canExport: boolean;
@@ -50,43 +35,22 @@ interface QuickBuildCardProps {
   progressPercent: number;
   progressMessage: string;
   buildError: string | null;
+  showAdvanced: boolean;
   onChangeShortTitle: (value: string) => void;
-  onChangePublisher: (value: string) => void;
-  onChangePackagingMode: (mode: PackagingMode) => void;
-  onChangeSdRomPath: (value: string) => void;
-  onChangeIconPreset: (preset: IconFramePreset) => void;
   onChangeBannerTheme: (theme: BannerThemeId) => void;
   onSelectNewRom: (file: File) => void;
-  onUploadCover: (file: File) => void;
-  onRetryCoverFetch: () => void;
-  onToggleAutoFetchCover: (enabled: boolean) => void;
+  onUploadCartridgeArt: (file: File) => void;
+  onUploadBoxIconArt: (file: File) => void;
   onGeneratePrimary: () => void;
-  onExportBuildKit: () => void;
   onOpenInstallGuide: () => void;
+  onToggleAdvanced: () => void;
 }
-
-const STYLE_OPTIONS: ReadonlyArray<{
-  id: IconFramePreset;
-  label: string;
-}> = [
-  { id: "box-art", label: "Box Art" },
-  { id: "cartridge", label: "GBA Cartridge" },
-  { id: "vc-glass", label: "3DS VC" },
-  { id: "full-bleed", label: "Full Cover" },
-];
 
 export function QuickBuildCard({
   romInfo,
   shortTitle,
-  publisher,
-  packagingMode,
-  core,
-  sdRomPath,
-  titleId,
-  iconPreset,
   bannerTheme,
   coverState,
-  autoFetchCover,
   wasmStatus,
   hasTargetElf,
   canExport,
@@ -94,54 +58,37 @@ export function QuickBuildCard({
   progressPercent,
   progressMessage,
   buildError,
+  showAdvanced,
   onChangeShortTitle,
-  onChangePublisher,
-  onChangePackagingMode,
-  onChangeSdRomPath,
-  onChangeIconPreset,
   onChangeBannerTheme,
   onSelectNewRom,
-  onUploadCover,
-  onRetryCoverFetch,
-  onToggleAutoFetchCover,
+  onUploadCartridgeArt,
+  onUploadBoxIconArt,
   onGeneratePrimary,
-  onExportBuildKit,
   onOpenInstallGuide,
+  onToggleAdvanced,
 }: QuickBuildCardProps) {
   const romInputRef = useRef<HTMLInputElement | null>(null);
-  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const cartArtInputRef = useRef<HTMLInputElement | null>(null);
+  const boxArtInputRef = useRef<HTMLInputElement | null>(null);
 
   const isDirectCiaReady = Boolean(wasmStatus?.isWasmReady) && hasTargetElf;
 
   return (
-    <section className="flex flex-col justify-between rounded-2xl border border-slate-800/90 bg-[#121621]/95 p-5 shadow-[0_18px_50px_rgba(0,0,0,0.45)]">
-      <div className="space-y-4">
-        {/* Top ROM Summary Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 pb-3.5">
+    <section className="flex flex-col justify-between rounded-3xl border border-slate-800/80 bg-[#121621]/90 p-6 shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
+      <div className="space-y-5">
+        {/* Clean File Header */}
+        <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-md border border-cyan-500/35 bg-cyan-500/15 px-2 py-0.5 font-mono text-xs font-bold text-cyan-200">
-                {romInfo.gameCode}
-              </span>
-              <span className="truncate font-mono text-xs text-slate-300">
-                {romInfo.fileName}
-              </span>
-            </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
-              <span>{romInfo.region.label}</span>
-              <span>•</span>
-              <span
-                className={
-                  romInfo.isChecksumValid ? "text-emerald-400" : "text-amber-400"
-                }
-              >
-                0xBD {romInfo.isChecksumValid ? "OK" : "Warn"}
-              </span>
-              <span>•</span>
-              <span>Save: {romInfo.saveType}</span>
-              <span>•</span>
-              <span>ID: {titleId}</span>
-            </div>
+            <p className="truncate font-mono text-xs text-slate-400">
+              {romInfo.fileName}
+            </p>
+            {coverState.status === "loading" ? (
+              <p className="mt-1 flex items-center gap-1.5 text-xs text-cyan-300">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Fetching artwork...</span>
+              </p>
+            ) : null}
           </div>
 
           <div>
@@ -159,243 +106,121 @@ export function QuickBuildCard({
             <button
               type="button"
               onClick={() => romInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-indigo-400/60 hover:text-indigo-200"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-800/60 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-500 hover:text-white"
             >
-              <Upload className="h-3.5 w-3.5" />
-              <span>Change ROM</span>
+              <Upload className="h-3 w-3" />
+              <span>Change</span>
             </button>
           </div>
         </div>
 
-        {/* Cover Art Auto-Fetch Status Banner */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0D1018] px-3.5 py-2.5">
-          <div className="flex min-w-0 items-center gap-2 text-xs">
-            {coverState.status === "loading" ? (
-              <>
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-cyan-400" />
-                <span className="text-cyan-200">
-                  Fetching box &amp; cartridge art for{" "}
-                  <span className="font-mono">{romInfo.gameCode}</span>...
-                </span>
-              </>
-            ) : coverState.status === "found" ? (
-              <>
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                <span className="truncate text-emerald-200">
-                  Art loaded: {coverState.label}
-                </span>
-              </>
-            ) : coverState.status === "custom" ? (
-              <>
-                <ImageIcon className="h-4 w-4 shrink-0 text-indigo-300" />
-                <span className="truncate text-indigo-200">
-                  Custom artwork: {coverState.label}
-                </span>
-              </>
-            ) : (
-              <>
-                <Globe className="h-4 w-4 shrink-0 text-slate-400" />
-                <span className="truncate text-slate-400">
-                  {coverState.status === "fallback"
-                    ? coverState.reason
-                    : "Procedural GBA artwork active"}
-                </span>
-              </>
-            )}
-          </div>
+        {/* 1. Game Title */}
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-slate-400">
+            Game Title
+          </label>
+          <input
+            type="text"
+            maxLength={63}
+            value={shortTitle}
+            onChange={(e) => onChangeShortTitle(e.target.value)}
+            placeholder="Game title on 3DS HOME Menu"
+            className="w-full rounded-xl border border-slate-700/80 bg-[#0C0F17] px-3.5 py-2.5 text-sm font-medium text-slate-100 outline-none transition focus:border-indigo-400"
+          />
+        </div>
 
-          <div className="flex items-center gap-1.5">
+        {/* 2. Cartridge Color Swatches */}
+        <div>
+          <span className="mb-2 block text-xs font-medium text-slate-400">
+            3D Cartridge Color
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {Object.values(BANNER_THEMES).map((theme) => {
+              const active = bannerTheme === theme.id;
+              const isAuto = theme.id === "auto-cover";
+              const swatch = isAuto
+                ? "conic-gradient(from 90deg, #6366f1, #22d3ee, #34d399, #f43f5e, #6366f1)"
+                : `linear-gradient(135deg, rgb(${theme.cartridgeShell.join(",")}), rgb(${theme.accent.join(",")}))`;
+              return (
+                <button
+                  key={theme.id}
+                  type="button"
+                  title={theme.name}
+                  onClick={() => onChangeBannerTheme(theme.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition ${
+                    active
+                      ? "border-cyan-400 bg-cyan-500/15 text-white"
+                      : "border-slate-800 bg-[#0C0F17] text-slate-400 hover:border-slate-600 hover:text-slate-200"
+                  }`}
+                >
+                  <span
+                    className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"
+                    style={{ background: swatch }}
+                  />
+                  <span>{theme.shortName}</span>
+                  {isAuto ? <Sparkles className="h-3 w-3 text-cyan-300" /> : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 3. Custom Artwork Swap (Cartridge Sticker vs HOME Menu Box Cover) */}
+        <div>
+          <span className="mb-2 block text-xs font-medium text-slate-400">
+            Artwork
+          </span>
+          <div className="grid grid-cols-2 gap-2.5">
             <input
-              ref={coverInputRef}
+              ref={cartArtInputRef}
               type="file"
               accept="image/png,image/jpeg,image/webp"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) onUploadCover(f);
+                if (f) onUploadCartridgeArt(f);
                 e.target.value = "";
               }}
             />
-            {autoFetchCover && coverState.status !== "loading" ? (
-              <button
-                type="button"
-                onClick={onRetryCoverFetch}
-                title="Re-fetch official box & cartridge art by Game Code"
-                className="rounded-md border border-slate-700 bg-slate-800/80 p-1.5 text-slate-300 transition hover:border-cyan-400/50 hover:text-cyan-200"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
             <button
               type="button"
-              onClick={() => coverInputRef.current?.click()}
-              className="inline-flex items-center gap-1 rounded-md border border-indigo-500/35 bg-indigo-500/15 px-2.5 py-1 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+              onClick={() => cartArtInputRef.current?.click()}
+              className="flex items-center justify-center gap-2 rounded-xl border border-slate-800 bg-[#0C0F17] px-3 py-2.5 text-xs font-medium text-slate-300 transition hover:border-indigo-400/60 hover:text-white"
             >
-              <ImageIcon className="h-3 w-3" />
-              <span>Swap Image</span>
+              <ImageIcon className="h-3.5 w-3.5 text-indigo-300" />
+              <span>Change Cartridge Art</span>
+            </button>
+
+            <input
+              ref={boxArtInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onUploadBoxIconArt(f);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => boxArtInputRef.current?.click()}
+              className="flex items-center justify-center gap-2 rounded-xl border border-slate-800 bg-[#0C0F17] px-3 py-2.5 text-xs font-medium text-slate-300 transition hover:border-cyan-400/60 hover:text-white"
+            >
+              <ImageIcon className="h-3.5 w-3.5 text-cyan-300" />
+              <span>Change Box Icon</span>
             </button>
           </div>
         </div>
-
-        {/* Visual Presentation: Box Art vs GBA Cartridge + Shell Color Picker */}
-        <div className="space-y-2.5 rounded-xl border border-slate-800/90 bg-[#0D1018] p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-200">
-              Visual Style (Icon &amp; Banner)
-            </span>
-            <div className="grid grid-cols-4 gap-1 rounded-lg border border-slate-800 bg-[#131826] p-0.5">
-              {STYLE_OPTIONS.map((opt) => {
-                const active = iconPreset === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onChangeIconPreset(opt.id)}
-                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
-                      active
-                        ? "bg-indigo-500 text-white shadow-sm"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <span className="text-[11px] font-medium text-slate-400">
-              {iconPreset === "cartridge" ? "Cartridge Shell & Theme" : "Banner & Frame Theme"}
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {Object.values(BANNER_THEMES).map((theme) => {
-                const active = bannerTheme === theme.id;
-                const isAuto = theme.id === "auto-cover";
-                const swatch = isAuto
-                  ? "conic-gradient(from 90deg, #6366f1, #22d3ee, #34d399, #f43f5e, #6366f1)"
-                  : `linear-gradient(135deg, rgb(${theme.cartridgeShell.join(",")}), rgb(${theme.accent.join(",")}))`;
-                return (
-                  <button
-                    key={theme.id}
-                    type="button"
-                    title={theme.name}
-                    onClick={() => onChangeBannerTheme(theme.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-medium transition ${
-                      active
-                        ? "border-cyan-400 bg-cyan-500/15 text-cyan-100"
-                        : "border-slate-800 bg-[#141926] text-slate-400 hover:border-slate-600 hover:text-slate-200"
-                    }`}
-                  >
-                    <span
-                      className="h-3 w-3 shrink-0 rounded-full border border-white/25"
-                      style={{ background: swatch }}
-                    />
-                    <span>{theme.shortName}</span>
-                    {isAuto ? <Sparkles className="h-2.5 w-2.5 text-cyan-300" /> : null}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Clean Essential Metadata Fields */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
-              HOME Menu Title
-            </label>
-            <input
-              type="text"
-              maxLength={63}
-              value={shortTitle}
-              onChange={(e) => onChangeShortTitle(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-[#0D1018] px-3 py-2 text-xs text-slate-100 outline-none transition focus:border-indigo-400"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
-              Publisher
-            </label>
-            <input
-              type="text"
-              maxLength={63}
-              value={publisher}
-              onChange={(e) => onChangePublisher(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-[#0D1018] px-3 py-2 text-xs text-slate-100 outline-none transition focus:border-indigo-400"
-            />
-          </div>
-        </div>
-
-        {/* Packaging Mode Selector: Self-Contained (Option A Default) vs SD Forwarder */}
-        <div>
-          <span className="mb-1.5 block text-xs font-medium text-slate-300">
-            CIA Packaging Mode (3DS NATIVE_FIRM • {core.toUpperCase()})
-          </span>
-          <div className="grid grid-cols-2 gap-2">
-            {(
-              [
-                {
-                  id: "standalone" as PackagingMode,
-                  name: "Self-Contained .cia",
-                  hint: "ROM + gpSP inside",
-                },
-                {
-                  id: "forwarder" as PackagingMode,
-                  name: "SD Forwarder",
-                  hint: "Loads from SD card",
-                },
-              ] as const
-            ).map((opt) => {
-              const active = packagingMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => onChangePackagingMode(opt.id)}
-                  className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-left transition ${
-                    active
-                      ? "border-cyan-400 bg-cyan-500/12 text-slate-50 shadow-[0_0_16px_rgba(34,211,238,0.12)]"
-                      : "border-slate-800 bg-[#0D1018] text-slate-400 hover:border-slate-700 hover:text-slate-200"
-                  }`}
-                >
-                  <span className="flex items-center gap-1.5 text-xs font-semibold">
-                    <Cpu className="h-3.5 w-3.5 text-cyan-400" />
-                    {opt.name}
-                  </span>
-                  <span className="font-mono text-[10px] text-slate-400">
-                    {opt.hint}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {packagingMode === "forwarder" ? (
-            <div className="mt-2.5">
-              <label className="mb-1 block text-[11px] font-medium text-slate-400">
-                ROM Path on 3DS SD Card
-              </label>
-              <input
-                type="text"
-                value={sdRomPath}
-                onChange={(e) => onChangeSdRomPath(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-[#0D1018] px-3 py-2 font-mono text-xs text-cyan-200 outline-none transition focus:border-cyan-400"
-              />
-            </div>
-          ) : null}
-        </div>
       </div>
 
-      {/* Ready-to-Build Action Footer */}
-      <div className="mt-5 space-y-2.5 border-t border-slate-800/90 pt-4">
+      {/* 4. Primary Action Footer */}
+      <div className="mt-7 space-y-3 border-t border-slate-800/80 pt-5">
         {isBuilding ? (
           <div>
-            <div className="mb-1 flex items-center justify-between font-mono text-[10px] text-cyan-300">
+            <div className="mb-1.5 flex items-center justify-between text-[11px] text-cyan-300">
               <span className="truncate">{progressMessage}</span>
-              <span>{progressPercent}%</span>
+              <span className="font-mono">{progressPercent}%</span>
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
               <div
@@ -407,73 +232,52 @@ export function QuickBuildCard({
         ) : null}
 
         {buildError ? (
-          <div className="flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-200">
+          <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
             <span>{buildError}</span>
           </div>
         ) : null}
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-          <button
-            type="button"
-            onClick={onGeneratePrimary}
-            disabled={!canExport || isBuilding}
-            className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-indigo-500 to-cyan-500 px-4 py-3 text-sm font-semibold text-white shadow-[0_12px_30px_rgba(99,102,241,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45 sm:col-span-7"
-          >
-            {isDirectCiaReady ? (
-              <>
-                <Download className="h-4 w-4" />
-                <span>
-                  {packagingMode === "standalone"
-                    ? "Download Self-Contained .cia"
-                    : "Download Forwarder .cia"}
-                </span>
-              </>
-            ) : (
-              <>
-                <Archive className="h-4 w-4" />
-                <span>Download Build Kit (.zip)</span>
-              </>
-            )}
-          </button>
+        <button
+          type="button"
+          onClick={onGeneratePrimary}
+          disabled={!canExport || isBuilding}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-500 via-indigo-500 to-cyan-500 px-5 py-3.5 text-sm font-semibold text-white shadow-[0_12px_32px_rgba(99,102,241,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          {isDirectCiaReady ? (
+            <>
+              <Download className="h-4 w-4" />
+              <span>Download .cia</span>
+            </>
+          ) : (
+            <>
+              <Archive className="h-4 w-4" />
+              <span>Download Build Kit (.zip)</span>
+            </>
+          )}
+        </button>
 
+        {/* Quiet Utility Links */}
+        <div className="flex items-center justify-center gap-5 pt-1 text-xs text-slate-400">
           <button
             type="button"
             onClick={onOpenInstallGuide}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#0D1018] px-3.5 py-3 text-xs font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200 sm:col-span-5"
+            className="inline-flex items-center gap-1.5 transition hover:text-slate-100"
           >
-            <BookOpen className="h-4 w-4 text-cyan-400" />
-            <span>How to Install (FBI)</span>
+            <BookOpen className="h-3.5 w-3.5" />
+            <span>How to install</span>
           </button>
-        </div>
 
-        {isDirectCiaReady ? (
+          <span className="text-slate-700">•</span>
+
           <button
             type="button"
-            onClick={onExportBuildKit}
-            disabled={!canExport || isBuilding}
-            className="w-full rounded-xl border border-slate-800 bg-[#0D1018] px-4 py-2 text-xs font-medium text-slate-400 transition hover:border-indigo-400/50 hover:text-indigo-200 disabled:opacity-45"
+            onClick={onToggleAdvanced}
+            className="inline-flex items-center gap-1.5 transition hover:text-slate-100"
           >
-            Or export offline Build Kit (.zip)
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>{showAdvanced ? "Hide advanced" : "Advanced"}</span>
           </button>
-        ) : (
-          <p className="text-center text-[11px] leading-relaxed text-slate-400">
-            Local dev preview: WASM binaries are compiled automatically on GitHub Pages deploy (or run{" "}
-            <span className="font-mono text-cyan-300">pnpm wasm:docker</span> locally).
-          </p>
-        )}
-
-        <div className="flex items-center justify-between pt-1 text-[11px] text-slate-500">
-          <label className="flex cursor-pointer items-center gap-1.5 hover:text-slate-300">
-            <input
-              type="checkbox"
-              checked={autoFetchCover}
-              onChange={(e) => onToggleAutoFetchCover(e.target.checked)}
-              className="h-3 w-3 accent-cyan-400"
-            />
-            <span>Auto-fetch official box &amp; cartridge art</span>
-          </label>
-          <span className="font-mono">SMDH 0x36C0 • 100% Local</span>
         </div>
       </div>
     </section>

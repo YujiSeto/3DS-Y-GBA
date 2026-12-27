@@ -7,6 +7,7 @@
  * via Emscripten inside `/public/wasm/`.
  */
 
+import { patchCartridge3dCgfx, type Cartridge3dTextures } from "@/lib/cgfx/patcher";
 import type {
   ForwarderCore,
   ForwarderRomFsFiles,
@@ -37,6 +38,7 @@ export interface WasmToolchainStatus {
   bannertoolWasm: boolean;
   makeromJs: boolean;
   makeromWasm: boolean;
+  cartridge3dCgfx: boolean;
   gpspStandaloneElf: boolean;
   forwarderGpspElf: boolean;
   forwarderMgbaElf: boolean;
@@ -48,9 +50,11 @@ export interface WasmCiaBuildRequest {
   core: ForwarderCore;
   /** Encoded 0x36C0 SMDH binary (`icon.bin`) */
   iconBin: Uint8Array;
-  /** 256x128 PNG banner image */
+  /** 256x128 PNG fallback banner image */
   bannerPng: Uint8Array;
-  /** 16-bit PCM WAV banner audio */
+  /** Dynamic textures patched into the animated 3D GBA Cartridge CGFX model */
+  cartridge3dTextures?: Cartridge3dTextures | null;
+  /** 16-bit Stereo PCM WAV banner audio */
   audioWav: Uint8Array;
   /** Generated makerom YAML RSF */
   rsfText: string;
@@ -93,6 +97,7 @@ export async function probeWasmToolchain(
     bannertoolWasm,
     makeromJs,
     makeromWasm,
+    cartridge3dCgfx,
     gpspStandaloneElf,
     forwarderGpspElf,
     forwarderMgbaElf,
@@ -101,6 +106,7 @@ export async function probeWasmToolchain(
     checkPublicAssetExists(`${base}/wasm/bannertool.wasm`),
     checkPublicAssetExists(`${base}/wasm/makerom.js`),
     checkPublicAssetExists(`${base}/wasm/makerom.wasm`),
+    checkPublicAssetExists(`${base}/wasm/cartridge3d.cgfx`),
     checkPublicAssetExists(`${base}/wasm/gpsp_standalone.elf`),
     checkPublicAssetExists(`${base}/wasm/forwarder_gpsp.elf`),
     checkPublicAssetExists(`${base}/wasm/forwarder_mgba.elf`),
@@ -111,6 +117,7 @@ export async function probeWasmToolchain(
     bannertoolWasm,
     makeromJs,
     makeromWasm,
+    cartridge3dCgfx,
     gpspStandaloneElf,
     forwarderGpspElf,
     forwarderMgbaElf,
@@ -203,21 +210,52 @@ export async function executeWasmCiaPipeline(
   });
 
   ensureDir(bannertool.FS, "/work");
-  bannertool.FS.writeFile("/work/banner_256x128.png", request.bannerPng);
   bannertool.FS.writeFile("/work/audio.wav", request.audioWav);
 
-  log(
-    "[bannertool] Executing: bannertool makebanner -i /work/banner_256x128.png -a /work/audio.wav -o /work/banner.bin"
-  );
-  const bannerExit = bannertool.callMain([
-    "makebanner",
-    "-i",
-    "/work/banner_256x128.png",
-    "-a",
-    "/work/audio.wav",
-    "-o",
-    "/work/banner.bin",
-  ]);
+  let bannerArgs: string[];
+  if (status.cartridge3dCgfx && request.cartridge3dTextures) {
+    log("[bannertool] Patching animated 3D GBA Cartridge CGFX textures (LABEL, NAME, BODY, LIP)...");
+    const cgfxResp = await fetch(`${base}/wasm/cartridge3d.cgfx`, {
+      cache: "no-store",
+    });
+    if (!cgfxResp.ok) {
+      throw new Error("Failed to fetch /wasm/cartridge3d.cgfx template.");
+    }
+    const templateCgfx = new Uint8Array(await cgfxResp.arrayBuffer());
+    const patchedCgfx = patchCartridge3dCgfx(
+      templateCgfx,
+      request.cartridge3dTextures
+    );
+    bannertool.FS.writeFile("/work/cartridge3d.cgfx", patchedCgfx);
+    log(
+      "[bannertool] Executing: bannertool makebanner -ci /work/cartridge3d.cgfx -a /work/audio.wav -o /work/banner.bin"
+    );
+    bannerArgs = [
+      "makebanner",
+      "-ci",
+      "/work/cartridge3d.cgfx",
+      "-a",
+      "/work/audio.wav",
+      "-o",
+      "/work/banner.bin",
+    ];
+  } else {
+    bannertool.FS.writeFile("/work/banner_256x128.png", request.bannerPng);
+    log(
+      "[bannertool] Executing: bannertool makebanner -i /work/banner_256x128.png -a /work/audio.wav -o /work/banner.bin"
+    );
+    bannerArgs = [
+      "makebanner",
+      "-i",
+      "/work/banner_256x128.png",
+      "-a",
+      "/work/audio.wav",
+      "-o",
+      "/work/banner.bin",
+    ];
+  }
+
+  const bannerExit = bannertool.callMain(bannerArgs);
   if (bannerExit !== 0) {
     throw new Error(`bannertool exited with non-zero code ${bannerExit}.`);
   }

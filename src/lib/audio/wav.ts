@@ -22,16 +22,18 @@ export interface WavMetadata {
   byteLength: number;
 }
 
-const DEFAULT_SAMPLE_RATE = 22050;
+const DEFAULT_SAMPLE_RATE = 32000;
 
 /**
- * Writes an uncompressed mono 16-bit PCM RIFF/WAVE binary buffer.
+ * Writes an uncompressed STEREO 16-bit PCM RIFF/WAVE binary buffer.
+ * Real Nintendo 3DS HOME Menu CWAV banners require stereo PCM16 (mono fast-beeps on hardware).
  */
-function encodePcm16MonoWav(
+function encodePcm16StereoWav(
   samples: Int16Array,
   sampleRate: number
 ): Uint8Array {
-  const dataBytes = samples.length * 2;
+  const channels = 2;
+  const dataBytes = samples.length * channels * 2;
   const buffer = new ArrayBuffer(44 + dataBytes);
   const view = new DataView(buffer);
   const bytes = new Uint8Array(buffer);
@@ -45,10 +47,10 @@ function encodePcm16MonoWav(
   bytes.set([0x66, 0x6d, 0x74, 0x20], 12); // "fmt "
   view.setUint32(16, 16, true); // PCM chunk size
   view.setUint16(20, 1, true); // Format = 1 (PCM)
-  view.setUint16(22, 1, true); // Channels = 1 (Mono)
+  view.setUint16(22, channels, true); // Channels = 2 (Stereo)
   view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true); // ByteRate
-  view.setUint16(32, 2, true); // BlockAlign
+  view.setUint32(28, sampleRate * channels * 2, true); // ByteRate
+  view.setUint16(32, channels * 2, true); // BlockAlign
   view.setUint16(34, 16, true); // BitsPerSample
 
   // data chunk
@@ -56,21 +58,23 @@ function encodePcm16MonoWav(
   view.setUint32(40, dataBytes, true);
 
   for (let i = 0; i < samples.length; i++) {
-    view.setInt16(44 + i * 2, samples[i] ?? 0, true);
+    const s = samples[i] ?? 0;
+    const off = 44 + i * 4;
+    view.setInt16(off, s, true);
+    view.setInt16(off + 2, s, true);
   }
 
   return bytes;
 }
 
 /**
- * Synthesizes a clean, royalty-free 3DS HOME Menu banner jingle as a 16-bit PCM WAV.
+ * Synthesizes a calm, stereo 32kHz 16-bit PCM WAV jingle safe for 3DS HOME Menu banners.
  */
 export function synthesizeBannerWav(preset: BannerJinglePreset): Uint8Array {
   const sampleRate = DEFAULT_SAMPLE_RATE;
 
   if (preset === "silent") {
-    // 0.25 seconds of digital silence (keeps bannertool happy without noise)
-    return encodePcm16MonoWav(new Int16Array(Math.floor(sampleRate * 0.25)), sampleRate);
+    return encodePcm16StereoWav(new Int16Array(Math.floor(sampleRate * 0.25)), sampleRate);
   }
 
   const durationSec = preset === "retro-arpeggio" ? 1.85 : 1.65;
@@ -140,7 +144,7 @@ export function synthesizeBannerWav(preset: BannerJinglePreset): Uint8Array {
     pcm[i] = Math.max(-32767, Math.min(32767, Math.round(sample * 29000)));
   }
 
-  return encodePcm16MonoWav(pcm, sampleRate);
+  return encodePcm16StereoWav(pcm, sampleRate);
 }
 
 /**

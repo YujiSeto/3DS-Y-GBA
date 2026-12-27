@@ -193,3 +193,165 @@ export function overlayCrispBannerTypography(
     data: new Uint8ClampedArray(finalData.data),
   };
 }
+
+/**
+ * Renders the 256x128 RGB565 front sticker texture (`LABEL` TXOB) applied directly
+ * onto the animated 3D GBA Cartridge model on the Nintendo 3DS top screen.
+ */
+export function render3dCartridgeLabelTexture(options: {
+  artwork: RgbaImage | null;
+  title: string;
+  gameCode: string;
+  themeId: BannerThemeId;
+}): Uint8ClampedArray {
+  const width = 256;
+  const height = 128;
+  const palette = resolveEffectivePalette(options.themeId, options.artwork);
+
+  if (typeof OffscreenCanvas === "undefined") {
+    // Pure fallback for Node unit tests
+    const out = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      out[i * 4] = palette.accent[0];
+      out[i * 4 + 1] = palette.accent[1];
+      out[i * 4 + 2] = palette.accent[2];
+      out[i * 4 + 3] = 255;
+    }
+    return out;
+  }
+
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return new Uint8ClampedArray(width * height * 4);
+
+  // Dark rich base background
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+  grad.addColorStop(0, `rgb(${palette.bgStart.join(",")})`);
+  grad.addColorStop(1, `rgb(${palette.bgEnd.join(",")})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  if (options.artwork) {
+    // Draw cover/title art aspect-fill centered cleanly onto the 2:1 cartridge sticker
+    const srcCanvas = new OffscreenCanvas(options.artwork.width, options.artwork.height);
+    const sCtx = srcCanvas.getContext("2d");
+    if (sCtx) {
+      const copy = new Uint8ClampedArray(options.artwork.data.length);
+      copy.set(options.artwork.data);
+      sCtx.putImageData(
+        new ImageData(copy, options.artwork.width, options.artwork.height),
+        0,
+        0
+      );
+      const srcAspect = options.artwork.width / options.artwork.height;
+      const dstAspect = width / height;
+      let sw = options.artwork.width;
+      let sh = options.artwork.height;
+      let sx = 0;
+      let sy = 0;
+      if (srcAspect > dstAspect) {
+        sw = options.artwork.height * dstAspect;
+        sx = (options.artwork.width - sw) / 2;
+      } else {
+        sh = options.artwork.width / dstAspect;
+        sy = (options.artwork.height - sh) / 2;
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, width, height);
+    }
+  } else {
+    // Clean stylized fallback label when no artwork exists
+    ctx.fillStyle = `rgb(${palette.accent.join(",")})`;
+    ctx.fillRect(0, 0, width, 6);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "700 22px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText((options.title || "GBA").slice(0, 18), width / 2, height / 2 - 4);
+  }
+
+  // Subtle authentic GBA cartridge sticker bottom serial strip (`AGB-XXXX-USA` + gold seal)
+  ctx.fillStyle = "rgba(8, 10, 16, 0.72)";
+  ctx.fillRect(0, height - 18, width, 18);
+
+  ctx.fillStyle = "rgba(241, 245, 249, 0.92)";
+  ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(`AGB-${options.gameCode.slice(0, 4).toUpperCase()}`, 8, height - 9);
+
+  // Subtle gold official-style oval seal on bottom right
+  ctx.beginPath();
+  ctx.ellipse(width - 18, height - 9, 10, 5.5, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(245, 200, 76, 0.92)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 248, 215, 0.85)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Crisp glossy border rim around the cartridge sticker
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, width - 2, height - 2);
+
+  return new Uint8ClampedArray(ctx.getImageData(0, 0, width, height).data);
+}
+
+/**
+ * Renders the 256x64 transparent RGBA4444 camera-facing floating title strip (`NAME` TXOB)
+ * displayed underneath the rotating 3D GBA Cartridge on the Nintendo 3DS top screen.
+ */
+export function render3dNameStripTexture(title: string): Uint8ClampedArray {
+  const width = 256;
+  const height = 64;
+
+  if (typeof OffscreenCanvas === "undefined") {
+    return new Uint8ClampedArray(width * height * 4);
+  }
+
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return new Uint8ClampedArray(width * height * 4);
+
+  ctx.clearRect(0, 0, width, height);
+
+  const clean = (title || "GBA Game").trim();
+  const compact = clean.length > 18;
+  ctx.font = compact
+    ? "700 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    : "700 22px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  const lines = wrapLines(ctx, clean, width - 20, 2);
+
+  // Soft translucent dark pill behind title for high legibility on both Light & Dark 3DS themes
+  const maxLineW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  const pillW = Math.min(width - 8, Math.ceil(maxLineW) + 26);
+  const pillH = lines.length === 1 ? 34 : 52;
+  const pillX = (width - pillW) / 2;
+  const pillY = (height - pillH) / 2;
+
+  drawRoundedPill(ctx, pillX, pillY, pillW, pillH, 12);
+  ctx.fillStyle = "rgba(14, 18, 28, 0.94)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+  ctx.shadowBlur = 3;
+  ctx.shadowOffsetY = 1;
+  ctx.fillStyle = "#FFFFFF";
+  if (lines.length === 1) {
+    ctx.fillText(lines[0] ?? "", width / 2, height / 2 + 1);
+  } else {
+    ctx.fillText(lines[0] ?? "", width / 2, height / 2 - 10);
+    ctx.fillText(lines[1] ?? "", width / 2, height / 2 + 11);
+  }
+  ctx.restore();
+
+  return new Uint8ClampedArray(ctx.getImageData(0, 0, width, height).data);
+}

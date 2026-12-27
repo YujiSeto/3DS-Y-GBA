@@ -16,8 +16,16 @@ import {
   formatTitleId,
   parseGbaRom,
 } from "@/lib/gba/parser";
-import { overlayCrispBannerTypography } from "@/lib/imaging/bannerTypography";
-import { compose3dsBanner, compose3dsIcons } from "@/lib/imaging/composer";
+import {
+  overlayCrispBannerTypography,
+  render3dCartridgeLabelTexture,
+  render3dNameStripTexture,
+} from "@/lib/imaging/bannerTypography";
+import {
+  compose3dsBanner,
+  compose3dsIcons,
+  resolveEffectivePalette,
+} from "@/lib/imaging/composer";
 import { encodeRgbaToPng } from "@/lib/imaging/png";
 import {
   formatUniqueIdHex,
@@ -165,9 +173,27 @@ function compileStudioArtifacts(
   const rsfText = rsfValidation.valid ? generateRsf(params.rsf) : "";
 
   const romFsFiles = generateForwarderRomFsFiles(params.forwarder, {
-    gameTitle: params.romInfo.gameTitle,
+    gameTitle: params.smdh.shortTitle || params.romInfo.suggestedDisplayTitle,
     gameCode: params.romInfo.gameCode,
     titleId,
+  });
+
+  // Render 3D Cartridge CGFX textures (256x128 LABEL + shell/lip colors)
+  const effectivePalette = resolveEffectivePalette(
+    params.visuals.bannerTheme,
+    params.visuals.customArtwork ?? params.visuals.cartridgeArtwork
+  );
+  const shellRgb = effectivePalette.cartridgeShell;
+  const lipRgb: [number, number, number] = [
+    Math.min(255, shellRgb[0] + 34),
+    Math.min(255, shellRgb[1] + 34),
+    Math.min(255, shellRgb[2] + 34),
+  ];
+  const cartridgeLabelRgba = render3dCartridgeLabelTexture({
+    artwork: params.visuals.cartridgeArtwork ?? params.visuals.customArtwork,
+    title: params.smdh.shortTitle || params.romInfo.suggestedDisplayTitle,
+    gameCode: params.romInfo.gameCode,
+    themeId: params.visuals.bannerTheme,
   });
 
   const elapsedMs = Math.round(performance.now() - start);
@@ -177,6 +203,9 @@ function compileStudioArtifacts(
     decodedIcon48Rgba: decoded.largeIconRgba,
     decodedIcon24Rgba: decoded.smallIconRgba,
     bannerRgba: bannerImg.data,
+    cartridgeLabelRgba,
+    shellRgb,
+    lipRgb,
     icon48Png,
     icon24Png,
     bannerPng,
@@ -257,6 +286,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
             artifacts.decodedIcon48Rgba.buffer,
             artifacts.decodedIcon24Rgba.buffer,
             artifacts.bannerRgba.buffer,
+            artifacts.cartridgeLabelRgba.buffer,
             artifacts.icon48Png.buffer,
             artifacts.icon24Png.buffer,
             artifacts.bannerPng.buffer,
@@ -343,11 +373,21 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           85
         );
 
+        const name256x64 = render3dNameStripTexture(
+          req.params.smdh.shortTitle || req.params.romInfo.suggestedDisplayTitle
+        );
+
         const wasmResult = await executeWasmCiaPipeline({
           packagingMode: req.params.forwarder.packagingMode,
           core: req.params.forwarder.core,
           iconBin: artifacts.iconBin,
           bannerPng: artifacts.bannerPng,
+          cartridge3dTextures: {
+            label256x128: artifacts.cartridgeLabelRgba,
+            name256x64,
+            shellRgb: artifacts.shellRgb,
+            lipRgb: artifacts.lipRgb,
+          },
           audioWav: artifacts.audioWav,
           rsfText: artifacts.rsfText,
           romFsFiles: artifacts.romFsFiles,

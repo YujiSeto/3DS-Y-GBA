@@ -397,6 +397,7 @@ export function buildForwarderKitZip(input: BuildKitInput): {
     { path: "assets/banner_256x128.png", data: input.bannerPng },
     { path: "assets/audio.wav", data: input.audioWav },
     { path: "template.rsf", data: input.rsfText },
+    { path: "romfs/title.txt", data: input.romFsFiles["romfs/title.txt"] },
     { path: "romfs/save_id.txt", data: input.romFsFiles["romfs/save_id.txt"] },
     { path: "romfs/path.txt", data: input.romFsFiles["romfs/path.txt"] },
     { path: "romfs/rom_path.txt", data: input.romFsFiles["romfs/rom_path.txt"] },
