@@ -18,6 +18,7 @@ import {
 } from "@/lib/gba/parser";
 import {
   overlayCrispBannerTypography,
+  render3dCartridgeFrontFaceTexture,
   render3dCartridgeLabelTexture,
   render3dNameStripTexture,
 } from "@/lib/imaging/bannerTypography";
@@ -382,6 +383,10 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         const name256x64 = render3dNameStripTexture(
           req.params.smdh.shortTitle || req.params.romInfo.suggestedDisplayTitle
         );
+        const front128x128 = render3dCartridgeFrontFaceTexture(
+          artifacts.shellRgb,
+          artifacts.lipRgb
+        );
 
         const wasmResult = await executeWasmCiaPipeline({
           packagingMode: req.params.forwarder.packagingMode,
@@ -391,6 +396,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           cartridge3dTextures: {
             label256x128: artifacts.cartridgeLabelRgba,
             name256x64,
+            front128x128,
             shellRgb: artifacts.shellRgb,
             lipRgb: artifacts.lipRgb,
           },

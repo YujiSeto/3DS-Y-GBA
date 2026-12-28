@@ -32,6 +32,8 @@ export interface Cartridge3dTextures {
   label256x128: Uint8ClampedArray;
   /** 256x64 RGBA8888 transparent camera-facing floating title strip */
   name256x64: Uint8ClampedArray;
+  /** Optional 128x128 RGBA8888 shaded front GBA shell faceplate (groove, bezel, bottom triangle) */
+  front128x128?: Uint8ClampedArray;
   /** Main cartridge plastic shell RGB color (16x16 BODY TXOB) */
   shellRgb: [number, number, number];
   /** Top overhanging GBA shoulder lip & rim RGB color (8x8 LIP TXOB) */
@@ -164,17 +166,26 @@ export function encodeCgfxRgba4444(
   return out;
 }
 
-function makeSolidRgba(
+function makeShadedPlasticRgba(
   width: number,
   height: number,
-  rgb: [number, number, number]
+  topRgb: [number, number, number],
+  bottomRgb: [number, number, number]
 ): Uint8ClampedArray {
   const data = new Uint8ClampedArray(width * height * 4);
-  for (let i = 0; i < width * height; i++) {
-    data[i * 4] = rgb[0];
-    data[i * 4 + 1] = rgb[1];
-    data[i * 4 + 2] = rgb[2];
-    data[i * 4 + 3] = 255;
+  const denom = Math.max(1, height - 1);
+  for (let y = 0; y < height; y++) {
+    const t = y / denom;
+    const r = Math.max(0, Math.min(255, Math.round(topRgb[0] * (1 - t) + bottomRgb[0] * t)));
+    const g = Math.max(0, Math.min(255, Math.round(topRgb[1] * (1 - t) + bottomRgb[1] * t)));
+    const b = Math.max(0, Math.min(255, Math.round(topRgb[2] * (1 - t) + bottomRgb[2] * t)));
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      data[idx] = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = 255;
+    }
   }
   return data;
 }
@@ -192,7 +203,7 @@ function writeTxobTexture(
 }
 
 /**
- * Patches all 4 PICA200 textures inside `cartridge3d.cgfx` (LABEL, NAME, BODY, LIP)
+ * Patches all PICA200 textures inside `cartridge3d.cgfx` (LABEL, NAME, FRONT, BODY, LIP)
  * returning a fresh CGFX byte array ready for `bannertool makebanner -ci`.
  */
 export function patchCartridge3dCgfx(
@@ -214,14 +225,40 @@ export function patchCartridge3dCgfx(
   }
   writeTxobTexture(out, nameLoc, textures.name256x64);
 
-  const bodyLoc = findTxobBySize(out, 16, 16);
-  if (bodyLoc) {
-    writeTxobTexture(out, bodyLoc, makeSolidRgba(16, 16, textures.shellRgb));
+  const frontLoc = findTxobBySize(out, 128, 128);
+  if (frontLoc && textures.front128x128) {
+    writeTxobTexture(out, frontLoc, textures.front128x128);
   }
 
+  // Slightly deeper shaded side/back walls give unmistakable 3D edge contrast
+  const bodyLoc = findTxobBySize(out, 16, 16);
+  if (bodyLoc) {
+    const sideTop: [number, number, number] = [
+      Math.max(0, textures.shellRgb[0] - 12),
+      Math.max(0, textures.shellRgb[1] - 12),
+      Math.max(0, textures.shellRgb[2] - 12),
+    ];
+    const sideBottom: [number, number, number] = [
+      Math.max(0, textures.shellRgb[0] - 46),
+      Math.max(0, textures.shellRgb[1] - 46),
+      Math.max(0, textures.shellRgb[2] - 46),
+    ];
+    writeTxobTexture(out, bodyLoc, makeShadedPlasticRgba(16, 16, sideTop, sideBottom));
+  }
+
+  // Brighter highlight gradient on the overhanging GBA top shoulder lip
   const lipLoc = findTxobBySize(out, 8, 8);
   if (lipLoc) {
-    writeTxobTexture(out, lipLoc, makeSolidRgba(8, 8, textures.lipRgb));
+    const lipHighlight: [number, number, number] = [
+      Math.min(255, textures.lipRgb[0] + 18),
+      Math.min(255, textures.lipRgb[1] + 18),
+      Math.min(255, textures.lipRgb[2] + 18),
+    ];
+    writeTxobTexture(
+      out,
+      lipLoc,
+      makeShadedPlasticRgba(8, 8, lipHighlight, textures.shellRgb)
+    );
   }
 
   return out;

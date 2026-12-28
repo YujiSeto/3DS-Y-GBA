@@ -521,6 +521,140 @@ export function render3dCartridgeLabelTexture(options: {
 }
 
 /**
+ * Renders the 128x128 RGB565 front GBA plastic faceplate texture (`FRONT` TXOB)
+ * matching the sleek sculpted GBA cartridge design shown on the website:
+ * - Shaded overhanging top grip lip (`py: 0..27`) with recessed dark `"GAME BOY ADVANCE"` pill groove
+ * - Cast overhang shadow directly beneath the top lip (`py: 27..32`)
+ * - Vertical shaded plastic body (`py: 27..128`) with side grip channels
+ * - Crisp dark inset sticker bezel (`px: 12..116, py: 31..112`)
+ * - Iconic centered downward embossed insertion triangle (`py: 115..123`)
+ */
+export function render3dCartridgeFrontFaceTexture(
+  shellRgb: [number, number, number],
+  lipRgb: [number, number, number]
+): Uint8ClampedArray {
+  const width = 128;
+  const height = 128;
+
+  const darkShellRgb: [number, number, number] = [
+    Math.max(0, shellRgb[0] - 34),
+    Math.max(0, shellRgb[1] - 34),
+    Math.max(0, shellRgb[2] - 34),
+  ];
+  const grooveRgb: [number, number, number] = [
+    Math.max(0, shellRgb[0] - 44),
+    Math.max(0, shellRgb[1] - 44),
+    Math.max(0, shellRgb[2] - 44),
+  ];
+
+  if (typeof OffscreenCanvas === "undefined") {
+    const out = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      out[i * 4] = shellRgb[0];
+      out[i * 4 + 1] = shellRgb[1];
+      out[i * 4 + 2] = shellRgb[2];
+      out[i * 4 + 3] = 255;
+    }
+    return out;
+  }
+
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return new Uint8ClampedArray(width * height * 4);
+
+  const lipSplitY = 27;
+
+  // 1. Main cartridge body shaded vertical plastic gradient (`py: 27..128`)
+  const bodyGrad = ctx.createLinearGradient(0, lipSplitY, 0, height);
+  bodyGrad.addColorStop(0, `rgb(${shellRgb.join(",")})`);
+  bodyGrad.addColorStop(1, `rgb(${darkShellRgb.join(",")})`);
+  ctx.fillStyle = bodyGrad;
+  ctx.fillRect(0, lipSplitY, width, height - lipSplitY);
+
+  // 2. Overhanging top shoulder lip shaded vertical gradient (`py: 0..27`)
+  const lipGrad = ctx.createLinearGradient(0, 0, 0, lipSplitY);
+  lipGrad.addColorStop(0, `rgb(${lipRgb.join(",")})`);
+  lipGrad.addColorStop(1, `rgb(${shellRgb.join(",")})`);
+  ctx.fillStyle = lipGrad;
+  ctx.fillRect(0, 0, width, lipSplitY);
+
+  // Subtle top-lip specular rim & lower edge highlight
+  ctx.fillStyle = "rgba(255, 255, 255, 0.30)";
+  ctx.fillRect(0, 0, width, 2);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.fillRect(0, lipSplitY - 1, width, 1);
+
+  // 3. Recessed dark rounded `"GAME BOY ADVANCE"` pill groove in the top lip
+  drawRoundedPill(ctx, 20, 6, 88, 15, 7);
+  ctx.fillStyle = `rgb(${grooveRgb.join(",")})`;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Subtle lower rim shine inside the recessed pill
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(27, 20.5);
+  ctx.lineTo(101, 20.5);
+  ctx.stroke();
+
+  // Embossed `"GAME BOY ADVANCE"` lettering inside the pill groove
+  ctx.fillStyle = "rgba(255, 255, 255, 0.48)";
+  ctx.font = "800 6.5px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("GAME BOY ADVANCE", width / 2, 13.8);
+
+  // 4. Soft drop shadow cast by overhanging top lip onto main body
+  const lipShadow = ctx.createLinearGradient(0, lipSplitY, 0, lipSplitY + 6);
+  lipShadow.addColorStop(0, "rgba(0, 0, 0, 0.46)");
+  lipShadow.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = lipShadow;
+  ctx.fillRect(0, lipSplitY, width, 6);
+
+  // 5. Left & right molded side grip channels on the main body (`px: 5..9` & `px: 119..123`)
+  ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+  ctx.fillRect(5, 33, 3.5, 76);
+  ctx.fillRect(width - 8.5, 33, 3.5, 76);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.fillRect(8.5, 33, 1, 76);
+  ctx.fillRect(width - 9.5, 33, 1, 76);
+
+  // 6. Crisp dark recessed sticker bezel seating `LABEL` (`px: 12..116, py: 31..112`)
+  drawRoundedPill(ctx, 12, 31, 104, 81, 4);
+  ctx.fillStyle = "rgba(8, 10, 16, 0.85)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.65)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Subtle bottom catch-light under the recessed sticker well
+  ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+  ctx.fillRect(15, 112.5, 98, 1);
+
+  // 7. Iconic centered embossed downward insertion triangle (`py: 116..123`)
+  ctx.beginPath();
+  ctx.moveTo(width / 2 - 6.5, 116);
+  ctx.lineTo(width / 2 + 6.5, 116);
+  ctx.lineTo(width / 2, 123);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(width / 2 - 5.5, 117);
+  ctx.lineTo(width / 2, 123.6);
+  ctx.lineTo(width / 2 + 5.5, 117);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+
+  return new Uint8ClampedArray(ctx.getImageData(0, 0, width, height).data);
+}
+
+/**
  * Renders the 256x64 transparent RGBA4444 camera-facing floating title strip (`NAME` TXOB)
  * displayed underneath the rotating 3D GBA Cartridge on the Nintendo 3DS top screen.
  */

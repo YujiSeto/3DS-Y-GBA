@@ -14,7 +14,8 @@ Follows every real-hardware constraint verified by bheppe/iconmaker-3ds & pycgfx
 Swappable TXOB textures (unambiguously identified by exact dimensions):
 - 256x128 RGB565   -> LABEL (front cartridge sticker artwork)
 - 256x64  RGBA4444 -> NAME  (transparent camera-facing title strip below cartridge)
-- 16x16   RGB565   -> BODY  (main GBA cartridge plastic shell color)
+- 128x128 RGB565   -> FRONT (detailed shaded front GBA shell faceplate with embossed groove & triangle)
+- 16x16   RGB565   -> BODY  (shaded 3D cartridge side/back plastic shell)
 - 8x8     RGB565   -> LIP   (top overhanging GBA shoulder lip & back detail highlight)
 
 Usage:
@@ -35,11 +36,15 @@ import tempfile
 CARTRIDGE_Y = 2.55
 NAME_W = 24.0
 NAME_Y = -8.05
-BOB_AMP = 0.42
-SWAY_MAX_DEG = 20.0
-TILT_BASE_DEG = 4.0
-TILT_AMP_DEG = 2.5
+BOB_AMP = 0.38
+SWAY_MAX_DEG = 16.0
+TILT_BASE_DEG = 4.5
+TILT_AMP_DEG = 2.0
 LOOP_SECONDS = 5.6
+
+# Front silhouette UV bounds for the 128x128 FRONT faceplate texture
+FRONT_X0, FRONT_X1 = -8.35, 8.35
+FRONT_Y0, FRONT_Y1 = -4.55, 5.15
 
 
 def noise_png(w: int, h: int) -> bytes:
@@ -157,31 +162,54 @@ def box_quads(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) 
     ]
 
 
+def front_face_quad(x0: float, x1: float, y0: float, y1: float, z: float) -> tuple:
+    """Front (+Z) quad with exact linear UVs mapped into the 128x128 FRONT faceplate texture."""
+    u0 = (x0 - FRONT_X0) / (FRONT_X1 - FRONT_X0)
+    u1 = (x1 - FRONT_X0) / (FRONT_X1 - FRONT_X0)
+    v_bot = (FRONT_Y1 - y0) / (FRONT_Y1 - FRONT_Y0)
+    v_top = (FRONT_Y1 - y1) / (FRONT_Y1 - FRONT_Y0)
+    uv = [(u0, v_bot), (u1, v_bot), (u1, v_top), (u0, v_top)]
+    return ([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)], (0, 0, 1), uv)
+
+
+def box_quads_without_front(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> list:
+    """Five outward-facing CCW quads (back, right, left, top, bottom) omitting the front (+Z) face."""
+    return box_quads(x0, x1, y0, y1, z0, z1)[1:]
+
+
 def build_cartridge_gltf() -> dict:
     b = GltfBuilder()
 
-    # 1. Main wide horizontal GBA Cartridge body (15.0 x 8.2 x 1.65, bold hero scale on 3DS top screen)
-    body_quads = box_quads(-7.5, 7.5, -4.5, 3.7, -0.82, 0.82)
+    # 1. Main wide horizontal GBA Cartridge body (15.4 x 7.65 x 1.64, authentic ~1.74:1 GBA silhouette)
+    body_side_quads = box_quads_without_front(-7.7, 7.7, -4.55, 3.1, -0.82, 0.82)
     # Recessed bottom edge connector block
-    body_quads.extend(box_quads(-6.5, 6.5, -4.9, -4.5, -0.66, 0.66))
-    prim_body = b.prim(body_quads, material=1)
+    body_side_quads.extend(box_quads(-6.6, 6.6, -4.92, -4.55, -0.66, 0.66))
+    prim_body = b.prim(body_side_quads, material=1)
 
-    # 2. Iconic GBA overhanging top shoulder grip lip (+0.6 wider each side, thicker front/back)
-    lip_quads = box_quads(-8.1, 8.1, 3.4, 5.4, -1.04, 1.04)
-    # Side grip rails & subtle embossed back detail
-    lip_quads.extend(box_quads(-7.78, -7.48, -3.1, 3.4, -0.7, 0.7))
-    lip_quads.extend(box_quads(7.48, 7.78, -3.1, 3.4, -0.7, 0.7))
-    lip_quads.extend(box_quads(-6.1, 6.1, -3.2, 2.5, -0.92, -0.82))
-    prim_lip = b.prim(lip_quads, material=2)
+    # 2. Iconic GBA overhanging top shoulder grip lip (+0.65 wider each side, projects forward +0.22)
+    lip_side_quads = box_quads_without_front(-8.35, 8.35, 3.1, 5.15, -1.04, 1.04)
+    # Subtle side grip rails & embossed back plate
+    lip_side_quads.extend(box_quads(-7.96, -7.68, -3.15, 3.1, -0.68, 0.68))
+    lip_side_quads.extend(box_quads(7.68, 7.96, -3.15, 3.1, -0.68, 0.68))
+    lip_side_quads.extend(box_quads(-6.2, 6.2, -3.2, 2.5, -0.92, -0.82))
+    prim_lip = b.prim(lip_side_quads, material=2)
 
-    # 3. Wide horizontal front cartridge sticker label (12.8 x 6.4, exact 2:1 matching 256x128 LABEL)
+    # 3. High-detail front GBA plastic faceplate (lip front + body front mapped to 128x128 FRONT texture)
+    # Carries the recessed "GAME BOY ADVANCE" pill groove, lip cast shadow, side channels, sticker bezel, and bottom triangle!
+    front_quads = [
+        front_face_quad(-8.35, 8.35, 3.1, 5.15, 1.04),
+        front_face_quad(-7.7, 7.7, -4.55, 3.1, 0.82),
+    ]
+    prim_front = b.prim(front_quads, material=4)
+
+    # 4. Wide horizontal front cartridge sticker label (13.0 x 5.8, sits crisply inside the FRONT bezel)
     label_uv = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
     label_quads = [
-        ([(-6.4, -3.45, 0.87), (6.4, -3.45, 0.87), (6.4, 2.95, 0.87), (-6.4, 2.95, 0.87)], (0, 0, 1), label_uv),
+        ([(-6.5, -3.15, 0.865), (6.5, -3.15, 0.865), (6.5, 2.65, 0.865), (-6.5, 2.65, 0.865)], (0, 0, 1), label_uv),
     ]
     prim_label = b.prim(label_quads, material=0)
 
-    # 4. Camera-facing floating game title strip (24.0 x 6.0, exact 4:1 matching 256x64 NAME)
+    # 5. Camera-facing floating game title strip (24.0 x 6.0, exact 4:1 matching 256x64 NAME)
     nx0, nx1, ny0, ny1 = -NAME_W / 2.0, NAME_W / 2.0, NAME_Y, NAME_Y + NAME_W / 4.0
     prim_name = b.prim(
         [([(nx0, ny0, 0.0), (nx1, ny0, 0.0), (nx1, ny1, 0.0), (nx0, ny1, 0.0)], (0, 0, 1), label_uv)],
@@ -190,7 +218,7 @@ def build_cartridge_gltf() -> dict:
 
     # Front-focused showcase animation (5.6s loop, 49 keyframes):
     # `Stage` parent bone has BillboardMode.YAxial so the cartridge NEVER turns its back to the player.
-    # `Cartridge` child gently lingers facing straight front, then smoothly pans +/-20 deg to show 3D depth.
+    # `Cartridge` child gently lingers facing straight front, then smoothly pans +/-16 deg to show 3D depth.
     n_keys = 49
     times = [LOOP_SECONDS * i / (n_keys - 1) for i in range(n_keys)]
     trans = []
@@ -201,7 +229,7 @@ def build_cartridge_gltf() -> dict:
         y_pos = CARTRIDGE_Y + BOB_AMP * math.sin(phase * 2.0)
         trans.append((0.0, y_pos, 0.0))
 
-        # Front-lingering showcase Y-sway: spends longer facing squarely front, gently turns +/-20 deg
+        # Front-lingering showcase Y-sway: spends longer facing squarely front, gently turns +/-16 deg
         front_weighted = (math.sin(phase) - 0.16 * math.sin(3.0 * phase)) / 1.16
         ang_y = math.radians(SWAY_MAX_DEG * front_weighted)
         # Gentle hero pitch so the overhanging GBA grip shoulder catches 3D depth cleanly
@@ -220,9 +248,10 @@ def build_cartridge_gltf() -> dict:
     # Distinct texture dimensions guarantee unambiguous TXOB lookup in TypeScript!
     images = [
         ("LABEL", noise_png(256, 128)),
-        ("BODY", solid_png(16, 16, (68, 72, 132))),
+        ("BODY", solid_png(16, 16, (52, 56, 108))),
         ("LIP", solid_png(8, 8, (96, 102, 166))),
         ("NAME", noise_png(256, 64)),
+        ("FRONT", noise_png(128, 128)),
     ]
 
     return {
@@ -235,7 +264,7 @@ def build_cartridge_gltf() -> dict:
             {"name": "Name", "mesh": 1},
         ],
         "meshes": [
-            {"name": "Cartridge", "primitives": [prim_label, prim_body, prim_lip]},
+            {"name": "Cartridge", "primitives": [prim_label, prim_front, prim_body, prim_lip]},
             {"name": "Name", "primitives": [prim_name]},
         ],
         "materials": [
@@ -257,6 +286,10 @@ def build_cartridge_gltf() -> dict:
                 "alphaCutoff": 0.5,
                 "doubleSided": True,
                 "pbrMetallicRoughness": {"baseColorTexture": {"index": 3}, "metallicFactor": 0},
+            },
+            {
+                "name": "FRONT",
+                "pbrMetallicRoughness": {"baseColorTexture": {"index": 4}, "metallicFactor": 0},
             },
         ],
         "textures": [{"source": i, "sampler": 0} for i in range(len(images))],
