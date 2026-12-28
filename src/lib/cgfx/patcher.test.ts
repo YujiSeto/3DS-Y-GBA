@@ -36,7 +36,7 @@ function buildMockCgfxWithTxobs(
 describe("Nintendo 3DS 3D Cartridge CGFX TXOB Patcher", () => {
   it("locates TXOB textures unambiguously by dimensions and patches all 3D slots", () => {
     const mockCgfx = buildMockCgfxWithTxobs([
-      { w: 256, h: 128, fmt: CGFX_FORMAT_RGBA4444 },
+      { w: 256, h: 128, fmt: CGFX_FORMAT_RGB565 },
       { w: 256, h: 64, fmt: CGFX_FORMAT_RGBA4444 },
       { w: 8, h: 8, fmt: CGFX_FORMAT_RGB565 },
     ]);

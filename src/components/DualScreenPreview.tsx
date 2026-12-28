@@ -128,42 +128,46 @@ export function DualScreenPreview({
           )}
         </button>
 
-        {/* Live 3D Floating & Turning GBA Cartridge */}
+        {/* Live 3D Floating & Turning Stepped GBA Cartridge (matches cartridge3d.cgfx 1:1) */}
         <div
           className="relative z-10 flex flex-col items-center"
           style={{ perspective: "680px" }}
         >
           <div className="animate-gba-cart-3d relative w-[184px] sm:w-[206px]">
-            {/* Overhanging GBA Top Grip Shoulder Lip */}
+            {/* Overhanging Stepped GBA Top Grip Shoulder Lip (wider + proud in Z) */}
             <div
-              className="mx-[-6px] flex h-[22px] items-center justify-center rounded-t-xl border-x border-t border-white/25 shadow-md"
+              className="relative z-10 mx-[-8px] flex h-[25px] items-center justify-center rounded-[3px] border-x border-t border-white/25 border-b border-black/35 shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
               style={{
                 background: `linear-gradient(180deg, ${lipCss}, ${shellCss})`,
+                transform: "translateZ(3px)",
               }}
             >
               <div
-                className="flex h-[10px] w-[62%] items-center justify-center rounded-full border border-black/35 shadow-inner"
+                className="flex h-[13px] w-[66%] items-center justify-center rounded-full border border-black/45 shadow-inner"
                 style={{ background: darkShellCss }}
               >
-                <span className="font-display text-[6px] font-bold tracking-[0.22em] text-white/45">
+                <span className="font-display text-[6.5px] font-extrabold tracking-[0.2em] text-white/55">
                   GAME BOY ADVANCE
                 </span>
               </div>
             </div>
 
-            {/* Wide Horizontal GBA Cartridge Body */}
+            {/* Narrower Recessed Main Horizontal GBA Cartridge Body */}
             <div
-              className="relative rounded-b-lg border-x border-b border-black/45 px-2.5 pb-3 pt-2 shadow-[0_18px_28px_rgba(0,0,0,0.65)]"
+              className="relative rounded-b-[4px] border-x border-b border-black/45 px-2.5 pb-2.5 pt-2 shadow-[0_18px_28px_rgba(0,0,0,0.65)]"
               style={{
                 background: `linear-gradient(180deg, ${shellCss}, ${darkShellCss})`,
               }}
             >
-              {/* Subtle side grip grooves */}
-              <div className="pointer-events-none absolute left-0 top-1.5 bottom-3 w-[3px] rounded-r bg-black/25" />
-              <div className="pointer-events-none absolute right-0 top-1.5 bottom-3 w-[3px] rounded-l bg-black/25" />
+              {/* Cast overhang shadow directly beneath the projecting top lip */}
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-2 bg-gradient-to-b from-black/45 to-transparent" />
+
+              {/* Subtle molded side grip grooves */}
+              <div className="pointer-events-none absolute left-0 top-1.5 bottom-3 w-[3.5px] rounded-r bg-black/28" />
+              <div className="pointer-events-none absolute right-0 top-1.5 bottom-3 w-[3.5px] rounded-l bg-black/28" />
 
               {/* Front Recessed 2:1 Cartridge Sticker Label */}
-              <div className="overflow-hidden rounded-[4px] border border-black/50 bg-[#0B0D14] shadow-inner">
+              <div className="overflow-hidden rounded-[4px] border-2 border-[#080A10] bg-[#0B0D14] shadow-[0_1px_0_rgba(255,255,255,0.2)]">
                 {cartridgeLabelRgba ? (
                   <RgbaCanvas
                     rgba={cartridgeLabelRgba}
@@ -179,8 +183,8 @@ export function DualScreenPreview({
               {/* Bottom Downward Insertion Triangle */}
               <div className="mt-1.5 flex justify-center">
                 <div
-                  className="h-0 w-0 border-l-[5px] border-r-[5px] border-t-[5px] border-l-transparent border-r-transparent opacity-60"
-                  style={{ borderTopColor: "rgba(0,0,0,0.65)" }}
+                  className="h-0 w-0 border-l-[5.5px] border-r-[5.5px] border-t-[5.5px] border-l-transparent border-r-transparent opacity-65"
+                  style={{ borderTopColor: "rgba(0,0,0,0.68)" }}
                 />
               </div>
             </div>
