@@ -83,6 +83,30 @@ function compileStudioArtifacts(
 ): CompiledStudioArtifacts {
   const start = performance.now();
 
+  // Render 3D Cartridge CGFX textures (256x128 LABEL with transparent logo + contrasting foil backdrop)
+  const effectivePalette = resolveEffectivePalette(
+    params.visuals.bannerTheme,
+    params.visuals.customArtwork ?? params.visuals.cartridgeArtwork
+  );
+  const shellRgb = effectivePalette.cartridgeShell;
+  const lipRgb: [number, number, number] = [
+    Math.min(255, shellRgb[0] + 34),
+    Math.min(255, shellRgb[1] + 34),
+    Math.min(255, shellRgb[2] + 34),
+  ];
+  const cartridgeLabelRgba = render3dCartridgeLabelTexture({
+    artwork: params.visuals.cartridgeArtwork,
+    boxArtwork: params.visuals.customArtwork,
+    title: params.smdh.shortTitle || params.romInfo.suggestedDisplayTitle,
+    gameCode: params.romInfo.gameCode,
+    themeId: params.visuals.bannerTheme,
+  });
+  const renderedCartridgeLabelImg = {
+    width: 256,
+    height: 128,
+    data: cartridgeLabelRgba,
+  };
+
   if (emitSteps) {
     emitProgress(id, "icons", "Composing 48x48 and 24x24 Nintendo 3DS icons...", 15);
   }
@@ -94,7 +118,7 @@ function compileStudioArtifacts(
     scaling: params.visuals.scaling,
     backgroundHex: params.smdh.backgroundHex,
     customArtwork: params.visuals.customArtwork,
-    cartridgeArtwork: params.visuals.cartridgeArtwork,
+    cartridgeArtwork: renderedCartridgeLabelImg,
   });
 
   if (emitSteps) {
@@ -137,7 +161,7 @@ function compileStudioArtifacts(
     showEngineBadge: params.visuals.showEngineBadge,
     scaling: params.visuals.scaling,
     customArtwork: params.visuals.customArtwork,
-    cartridgeArtwork: params.visuals.cartridgeArtwork,
+    cartridgeArtwork: renderedCartridgeLabelImg,
     skipText: hasOffscreenCanvas,
   });
   const bannerImg = hasOffscreenCanvas
@@ -176,24 +200,6 @@ function compileStudioArtifacts(
     gameTitle: params.smdh.shortTitle || params.romInfo.suggestedDisplayTitle,
     gameCode: params.romInfo.gameCode,
     titleId,
-  });
-
-  // Render 3D Cartridge CGFX textures (256x128 LABEL + shell/lip colors)
-  const effectivePalette = resolveEffectivePalette(
-    params.visuals.bannerTheme,
-    params.visuals.customArtwork ?? params.visuals.cartridgeArtwork
-  );
-  const shellRgb = effectivePalette.cartridgeShell;
-  const lipRgb: [number, number, number] = [
-    Math.min(255, shellRgb[0] + 34),
-    Math.min(255, shellRgb[1] + 34),
-    Math.min(255, shellRgb[2] + 34),
-  ];
-  const cartridgeLabelRgba = render3dCartridgeLabelTexture({
-    artwork: params.visuals.cartridgeArtwork ?? params.visuals.customArtwork,
-    title: params.smdh.shortTitle || params.romInfo.suggestedDisplayTitle,
-    gameCode: params.romInfo.gameCode,
-    themeId: params.visuals.bannerTheme,
   });
 
   const elapsedMs = Math.round(performance.now() - start);

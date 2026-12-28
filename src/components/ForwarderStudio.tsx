@@ -172,16 +172,18 @@ export function ForwarderStudio() {
           setRsf((prev) => ({ ...prev, title: cleanTitle.slice(0, 64) }));
         }
 
-        if (result.boxartBlob) {
-          const [decodedBox, decodedTitle] = await Promise.all([
-            decodeLocalImageFile(result.boxartBlob, 512),
-            result.titleArtBlob
-              ? decodeLocalImageFile(result.titleArtBlob, 512)
+        if (result.boxartBlob || result.logoArtBlob) {
+          const [decodedBox, decodedLogo] = await Promise.all([
+            result.boxartBlob
+              ? decodeLocalImageFile(result.boxartBlob, 512)
+              : Promise.resolve(null),
+            result.logoArtBlob
+              ? decodeLocalImageFile(result.logoArtBlob, 512)
               : Promise.resolve(null),
           ]);
           if (controller.signal.aborted) return;
           setCustomArtwork(decodedBox);
-          setCartridgeArtwork(decodedTitle ?? decodedBox);
+          setCartridgeArtwork(decodedLogo);
           setCustomArtworkName(result.matchedCandidate ?? `${info.gameCode}.png`);
           setIconPreset("box-art");
           setBannerTheme("auto-cover");

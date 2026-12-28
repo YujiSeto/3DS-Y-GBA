@@ -8,6 +8,11 @@
 
 import type { ForwarderCore } from "@/lib/forwarder/config";
 import {
+  analyzeRgbaArtwork,
+  chooseContrastingCartridgeBackdrop,
+  type CartridgeBackdropSpec,
+} from "@/lib/imaging/cartridgeLabel";
+import {
   resolveEffectivePalette,
   type BannerThemeId,
   type RgbaImage,
@@ -194,27 +199,127 @@ export function overlayCrispBannerTypography(
   };
 }
 
+function paintMetallicFoilBackdrop(
+  ctx: OffscreenCanvasRenderingContext2D,
+  width: number,
+  height: number,
+  backdrop: CartridgeBackdropSpec
+): void {
+  // 1. Rich diagonal colorful base gradient
+  const baseGrad = ctx.createLinearGradient(0, 0, width, height);
+  baseGrad.addColorStop(0, `rgb(${backdrop.bgPrimary.join(",")})`);
+  baseGrad.addColorStop(0.55, `rgb(${backdrop.bgSecondary.join(",")})`);
+  baseGrad.addColorStop(1, `rgb(${backdrop.bgPrimary.join(",")})`);
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  // 2. Centered luminous radial sunburst glow behind the game logo
+  const radial = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.44,
+    8,
+    width * 0.5,
+    height * 0.44,
+    width * 0.58
+  );
+  radial.addColorStop(0, `rgba(${backdrop.bgGlow.join(",")}, 0.82)`);
+  radial.addColorStop(0.58, `rgba(${backdrop.bgPrimary.join(",")}, 0.25)`);
+  radial.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = radial;
+  ctx.fillRect(0, 0, width, height);
+
+  // 3. Subtle radial starburst rays (classic Nintendo GBA metallic sticker energy)
+  ctx.save();
+  ctx.translate(width * 0.5, height * 0.44);
+  const rayCount = 16;
+  for (let i = 0; i < rayCount; i++) {
+    const a0 = (i / rayCount) * Math.PI * 2;
+    const a1 = a0 + (Math.PI / rayCount) * 0.65;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, width * 0.72, a0, a1);
+    ctx.closePath();
+    ctx.fillStyle = backdrop.isLightBackdrop
+      ? "rgba(255, 255, 255, 0.11)"
+      : `rgba(${backdrop.foilStripe.join(",")}, 0.065)`;
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 4. Authentic holographic diagonal foil sheen bands
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(width * 0.06, 0);
+  ctx.lineTo(width * 0.26, 0);
+  ctx.lineTo(width * 0.02, height);
+  ctx.lineTo(-width * 0.18, height);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255, 255, 255, 0.09)";
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(width * 0.62, 0);
+  ctx.lineTo(width * 0.74, 0);
+  ctx.lineTo(width * 0.5, height);
+  ctx.lineTo(width * 0.38, height);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255, 255, 255, 0.075)";
+  ctx.fill();
+  ctx.restore();
+
+  // 5. Subtle outer vignette so edges seat naturally into the recessed cartridge bezel
+  const vig = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.46,
+    width * 0.26,
+    width * 0.5,
+    height * 0.46,
+    width * 0.66
+  );
+  vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+  vig.addColorStop(
+    1,
+    backdrop.isLightBackdrop ? "rgba(0, 0, 0, 0.16)" : "rgba(0, 0, 0, 0.42)"
+  );
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, width, height);
+}
+
 /**
  * Renders the 256x128 RGB565 front sticker texture (`LABEL` TXOB) applied directly
  * onto the animated 3D GBA Cartridge model on the Nintendo 3DS top screen.
+ *
+ * - Transparent game logos (`Named_Logos` or custom transparent PNGs) are auto-trimmed
+ *   and composited cleanly over a vivid, high-contrast metallic-foil GBA backdrop.
+ * - Opaque user-uploaded sticker images fill the label edge-to-edge.
+ * - Missing logos fall back to a colorful foil emblem with bold embossed game title
+ *   (never a pixelated title-screen screenshot).
  */
 export function render3dCartridgeLabelTexture(options: {
   artwork: RgbaImage | null;
+  boxArtwork?: RgbaImage | null;
   title: string;
   gameCode: string;
   themeId: BannerThemeId;
 }): Uint8ClampedArray {
   const width = 256;
   const height = 128;
-  const palette = resolveEffectivePalette(options.themeId, options.artwork);
+  const artMetrics = options.artwork ? analyzeRgbaArtwork(options.artwork) : null;
+  const isTransparentLogo = Boolean(artMetrics?.isTransparentLogo);
+
+  const backdrop = chooseContrastingCartridgeBackdrop({
+    themeId: options.themeId,
+    boxArtwork: options.boxArtwork,
+    logoMetrics: isTransparentLogo ? artMetrics : null,
+  });
 
   if (typeof OffscreenCanvas === "undefined") {
     // Pure fallback for Node unit tests
     const out = new Uint8ClampedArray(width * height * 4);
     for (let i = 0; i < width * height; i++) {
-      out[i * 4] = palette.accent[0];
-      out[i * 4 + 1] = palette.accent[1];
-      out[i * 4 + 2] = palette.accent[2];
+      out[i * 4] = backdrop.bgPrimary[0];
+      out[i * 4 + 1] = backdrop.bgPrimary[1];
+      out[i * 4 + 2] = backdrop.bgPrimary[2];
       out[i * 4 + 3] = 255;
     }
     return out;
@@ -224,16 +329,15 @@ export function render3dCartridgeLabelTexture(options: {
   const ctx = canvas.getContext("2d");
   if (!ctx) return new Uint8ClampedArray(width * height * 4);
 
-  // Dark rich base background
-  const grad = ctx.createLinearGradient(0, 0, width, height);
-  grad.addColorStop(0, `rgb(${palette.bgStart.join(",")})`);
-  grad.addColorStop(1, `rgb(${palette.bgEnd.join(",")})`);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, height);
+  const serialStripH = 16;
 
-  if (options.artwork) {
-    // Draw cover/title art aspect-fill centered cleanly onto the 2:1 cartridge sticker
-    const srcCanvas = new OffscreenCanvas(options.artwork.width, options.artwork.height);
+  if (options.artwork && !isTransparentLogo) {
+    // Opaque user-uploaded sticker image -> clean aspect-fill edge-to-edge
+    paintMetallicFoilBackdrop(ctx, width, height, backdrop);
+    const srcCanvas = new OffscreenCanvas(
+      options.artwork.width,
+      options.artwork.height
+    );
     const sCtx = srcCanvas.getContext("2d");
     if (sCtx) {
       const copy = new Uint8ClampedArray(options.artwork.data.length);
@@ -260,37 +364,155 @@ export function render3dCartridgeLabelTexture(options: {
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, width, height);
     }
+  } else if (options.artwork && isTransparentLogo && artMetrics) {
+    // Official transparent Clear Logo over vivid contrasting metallic-foil GBA backdrop!
+    paintMetallicFoilBackdrop(ctx, width, height, backdrop);
+
+    const srcCanvas = new OffscreenCanvas(
+      options.artwork.width,
+      options.artwork.height
+    );
+    const sCtx = srcCanvas.getContext("2d");
+    if (sCtx) {
+      const copy = new Uint8ClampedArray(options.artwork.data.length);
+      copy.set(options.artwork.data);
+      sCtx.putImageData(
+        new ImageData(copy, options.artwork.width, options.artwork.height),
+        0,
+        0
+      );
+
+      // Crop tight transparent margins so the game logo fills the cartridge generously
+      const { x: bx, y: by, width: bw, height: bh } = artMetrics.opaqueBounds;
+      const safePadX = 14;
+      const safeTop = 7;
+      const safeBottom = serialStripH + 5;
+      const maxW = width - safePadX * 2;
+      const maxH = height - safeTop - safeBottom;
+
+      const scale = Math.min(maxW / Math.max(1, bw), maxH / Math.max(1, bh));
+      const drawW = Math.round(bw * scale);
+      const drawH = Math.round(bh * scale);
+      const drawX = Math.round((width - drawW) / 2);
+      const drawY = Math.round(safeTop + (maxH - drawH) / 2);
+
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.shadowColor = backdrop.logoShadowCss;
+      ctx.shadowBlur = backdrop.isLightBackdrop ? 5 : 8;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 2.5;
+      ctx.drawImage(srcCanvas, bx, by, bw, bh, drawX, drawY, drawW, drawH);
+      ctx.restore();
+    }
   } else {
-    // Clean stylized fallback label when no artwork exists
-    ctx.fillStyle = `rgb(${palette.accent.join(",")})`;
-    ctx.fillRect(0, 0, width, 6);
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 22px system-ui, -apple-system, sans-serif";
+    // Stylized colorful foil cartridge label fallback (never a pixelated screen capture)
+    paintMetallicFoilBackdrop(ctx, width, height, backdrop);
+
+    // Subtle soft ghosted box art watermark blended into the colorful foil when available
+    if (options.boxArtwork) {
+      const boxCanvas = new OffscreenCanvas(
+        options.boxArtwork.width,
+        options.boxArtwork.height
+      );
+      const bCtx = boxCanvas.getContext("2d");
+      if (bCtx) {
+        const copy = new Uint8ClampedArray(options.boxArtwork.data.length);
+        copy.set(options.boxArtwork.data);
+        bCtx.putImageData(
+          new ImageData(copy, options.boxArtwork.width, options.boxArtwork.height),
+          0,
+          0
+        );
+        ctx.save();
+        ctx.globalAlpha = 0.16;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        const srcAspect = options.boxArtwork.width / options.boxArtwork.height;
+        const dstAspect = width / height;
+        let sw = options.boxArtwork.width;
+        let sh = options.boxArtwork.height;
+        let sx = 0;
+        let sy = 0;
+        if (srcAspect > dstAspect) {
+          sw = options.boxArtwork.height * dstAspect;
+          sx = (options.boxArtwork.width - sw) / 2;
+        } else {
+          sh = options.boxArtwork.width / dstAspect;
+          sy = (options.boxArtwork.height - sh) / 2;
+        }
+        ctx.drawImage(boxCanvas, sx, sy, sw, sh, 0, 0, width, height);
+        ctx.restore();
+      }
+    }
+
+    // Crisp embossed display title emblem centered on the metallic foil
+    const cleanTitle = (options.title || "GBA Game").trim();
+    const isLong = cleanTitle.length > 16;
+    ctx.save();
+    ctx.font = isLong
+      ? "800 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+      : "800 23px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText((options.title || "GBA").slice(0, 18), width / 2, height / 2 - 4);
+
+    const lines = wrapLines(ctx, cleanTitle, width - 32, 2);
+    const centerY = (height - serialStripH) / 2;
+
+    ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
+    ctx.shadowBlur = 7;
+    ctx.shadowOffsetY = 2;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(8, 12, 24, 0.75)";
+    ctx.fillStyle = "#FFFFFF";
+
+    if (lines.length === 1) {
+      ctx.strokeText(lines[0] ?? "", width / 2, centerY);
+      ctx.fillText(lines[0] ?? "", width / 2, centerY);
+    } else {
+      ctx.strokeText(lines[0] ?? "", width / 2, centerY - 12);
+      ctx.fillText(lines[0] ?? "", width / 2, centerY - 12);
+      ctx.strokeText(lines[1] ?? "", width / 2, centerY + 12);
+      ctx.fillText(lines[1] ?? "", width / 2, centerY + 12);
+    }
+    ctx.restore();
   }
 
-  // Subtle authentic GBA cartridge sticker bottom serial strip (`AGB-XXXX-USA` + gold seal)
-  ctx.fillStyle = "rgba(8, 10, 16, 0.72)";
-  ctx.fillRect(0, height - 18, width, 18);
+  // Authentic GBA cartridge sticker bottom serial strip (`AGB-XXXX` + gold seal)
+  ctx.fillStyle = "rgba(8, 10, 18, 0.72)";
+  ctx.fillRect(0, height - serialStripH, width, serialStripH);
 
-  ctx.fillStyle = "rgba(241, 245, 249, 0.92)";
-  ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+  ctx.fillRect(0, height - serialStripH, width, 1);
+
+  ctx.fillStyle = "rgba(241, 245, 249, 0.94)";
+  ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(`AGB-${options.gameCode.slice(0, 4).toUpperCase()}`, 8, height - 9);
+  ctx.fillText(
+    `AGB-${options.gameCode.slice(0, 4).toUpperCase()}`,
+    8,
+    height - serialStripH / 2 + 0.5
+  );
 
   // Subtle gold official-style oval seal on bottom right
+  const sealY = height - serialStripH / 2 + 0.5;
   ctx.beginPath();
-  ctx.ellipse(width - 18, height - 9, 10, 5.5, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(245, 200, 76, 0.92)";
+  ctx.ellipse(width - 18, sealY, 9.5, 5, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(245, 200, 76, 0.94)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(255, 248, 215, 0.85)";
+  ctx.strokeStyle = "rgba(255, 248, 215, 0.9)";
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Crisp glossy border rim around the cartridge sticker
+  // Subtle top glossy plastic reflection + clean sticker border rim
+  const gloss = ctx.createLinearGradient(0, 0, 0, 26);
+  gloss.addColorStop(0, "rgba(255, 255, 255, 0.16)");
+  gloss.addColorStop(1, "rgba(255, 255, 255, 0)");
+  ctx.fillStyle = gloss;
+  ctx.fillRect(0, 0, width, 26);
+
   ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, width - 2, height - 2);

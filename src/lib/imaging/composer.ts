@@ -316,7 +316,7 @@ export function resolveEffectivePalette(
   const bgStart = mixRgb(vibrant, [14, 17, 28], 0.72);
   const bgEnd = mixRgb(mean, [9, 11, 18], 0.88);
   const accentSoft = mixRgb(vibrant, [245, 250, 255], 0.42);
-  const cartridgeShell = mixRgb(vibrant, [38, 42, 56], 0.48);
+  const cartridgeShell = mixRgb(vibrant, [26, 30, 44], 0.34);
 
   return {
     ...base,

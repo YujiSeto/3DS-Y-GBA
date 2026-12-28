@@ -188,7 +188,7 @@ export function QuickBuildCard({
               className="flex items-center justify-center gap-2 rounded-xl border border-slate-800 bg-[#0C0F17] px-3 py-2.5 text-xs font-medium text-slate-300 transition hover:border-indigo-400/60 hover:text-white"
             >
               <ImageIcon className="h-3.5 w-3.5 text-indigo-300" />
-              <span>Change Cartridge Art</span>
+              <span>Change Cartridge Logo</span>
             </button>
 
             <input
