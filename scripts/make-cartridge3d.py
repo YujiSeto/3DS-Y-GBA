@@ -7,7 +7,8 @@ Follows every real-hardware constraint verified by bheppe/iconmaker-3ds & pycgfx
 - Clean box/quad geometry (zero crash-prone animated rounded triangle fans)
 - Every material carries a PICA200 texture (untextured materials crash HOME Menu)
 - Every mesh bound to its node's bone, zero skinning, matte materials
-- Node `Cartridge` smoothly bobs vertically (4.0s loop) while HOME Menu rotates it in 3D
+- Node `Stage` uses `BillboardMode.YAxial` so the cartridge always faces the player
+- Child node `Cartridge` smoothly floats and gently pans +/-20 deg (lingering squarely front)
 - Node `Name` uses `BillboardMode.YAxial` so the floating game title always faces the player
 
 Swappable TXOB textures (unambiguously identified by exact dimensions):
@@ -31,11 +32,14 @@ import sys
 import tempfile
 
 
-CARTRIDGE_Y = 2.5
+CARTRIDGE_Y = 2.55
 NAME_W = 24.0
-NAME_Y = -7.9
+NAME_Y = -8.05
 BOB_AMP = 0.42
-BOB_SECONDS = 4.0
+SWAY_MAX_DEG = 20.0
+TILT_BASE_DEG = 4.0
+TILT_AMP_DEG = 2.5
+LOOP_SECONDS = 5.6
 
 
 def noise_png(w: int, h: int) -> bytes:
@@ -156,24 +160,24 @@ def box_quads(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) 
 def build_cartridge_gltf() -> dict:
     b = GltfBuilder()
 
-    # 1. Main wide horizontal GBA Cartridge body (13.6 x 7.4 x 1.45, authentic ~1.65:1 ratio)
-    body_quads = box_quads(-6.8, 6.8, -4.1, 3.3, -0.725, 0.725)
+    # 1. Main wide horizontal GBA Cartridge body (15.0 x 8.2 x 1.65, bold hero scale on 3DS top screen)
+    body_quads = box_quads(-7.5, 7.5, -4.5, 3.7, -0.82, 0.82)
     # Recessed bottom edge connector block
-    body_quads.extend(box_quads(-5.9, 5.9, -4.45, -4.1, -0.58, 0.58))
+    body_quads.extend(box_quads(-6.5, 6.5, -4.9, -4.5, -0.66, 0.66))
     prim_body = b.prim(body_quads, material=1)
 
-    # 2. Iconic GBA overhanging top shoulder grip lip (+0.55 wider each side, thicker front/back)
-    lip_quads = box_quads(-7.35, 7.35, 3.05, 4.9, -0.92, 0.92)
-    # Subtle side grip rails & embossed back plate so rear view looks molded when turning in 3D
-    lip_quads.extend(box_quads(-7.05, -6.78, -2.8, 3.05, -0.62, 0.62))
-    lip_quads.extend(box_quads(6.78, 7.05, -2.8, 3.05, -0.62, 0.62))
-    lip_quads.extend(box_quads(-5.6, 5.6, -2.9, 2.3, -0.82, -0.725))
+    # 2. Iconic GBA overhanging top shoulder grip lip (+0.6 wider each side, thicker front/back)
+    lip_quads = box_quads(-8.1, 8.1, 3.4, 5.4, -1.04, 1.04)
+    # Side grip rails & subtle embossed back detail
+    lip_quads.extend(box_quads(-7.78, -7.48, -3.1, 3.4, -0.7, 0.7))
+    lip_quads.extend(box_quads(7.48, 7.78, -3.1, 3.4, -0.7, 0.7))
+    lip_quads.extend(box_quads(-6.1, 6.1, -3.2, 2.5, -0.92, -0.82))
     prim_lip = b.prim(lip_quads, material=2)
 
-    # 3. Wide horizontal front cartridge sticker label (11.6 x 5.8, exact 2:1 matching 256x128 LABEL)
+    # 3. Wide horizontal front cartridge sticker label (12.8 x 6.4, exact 2:1 matching 256x128 LABEL)
     label_uv = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
     label_quads = [
-        ([(-5.8, -3.15, 0.77), (5.8, -3.15, 0.77), (5.8, 2.65, 0.77), (-5.8, 2.65, 0.77)], (0, 0, 1), label_uv),
+        ([(-6.4, -3.45, 0.87), (6.4, -3.45, 0.87), (6.4, 2.95, 0.87), (-6.4, 2.95, 0.87)], (0, 0, 1), label_uv),
     ]
     prim_label = b.prim(label_quads, material=0)
 
@@ -184,21 +188,31 @@ def build_cartridge_gltf() -> dict:
         material=3,
     )
 
-    # Smooth 4.0-second vertical floating bob animation (all TRS channels explicitly supplied)
-    n_keys = 33
-    times = [BOB_SECONDS * i / (n_keys - 1) for i in range(n_keys)]
-    trans = [(0.0, CARTRIDGE_Y + BOB_AMP * math.sin(2.0 * math.pi * t / BOB_SECONDS), 0.0) for t in times]
-    # Gentle continuous subtle tilt oscillation along X & Y so the 3D bevel catches light smoothly
+    # Front-focused showcase animation (5.6s loop, 49 keyframes):
+    # `Stage` parent bone has BillboardMode.YAxial so the cartridge NEVER turns its back to the player.
+    # `Cartridge` child gently lingers facing straight front, then smoothly pans +/-20 deg to show 3D depth.
+    n_keys = 49
+    times = [LOOP_SECONDS * i / (n_keys - 1) for i in range(n_keys)]
+    trans = []
     rots = []
     for t in times:
-        ang_y = math.radians(16.0 * math.sin(2.0 * math.pi * t / BOB_SECONDS))
-        ang_x = math.radians(6.0 * math.cos(2.0 * math.pi * t / BOB_SECONDS))
+        phase = 2.0 * math.pi * t / LOOP_SECONDS
+        # Smooth weightless vertical float
+        y_pos = CARTRIDGE_Y + BOB_AMP * math.sin(phase * 2.0)
+        trans.append((0.0, y_pos, 0.0))
+
+        # Front-lingering showcase Y-sway: spends longer facing squarely front, gently turns +/-20 deg
+        front_weighted = (math.sin(phase) - 0.16 * math.sin(3.0 * phase)) / 1.16
+        ang_y = math.radians(SWAY_MAX_DEG * front_weighted)
+        # Gentle hero pitch so the overhanging GBA grip shoulder catches 3D depth cleanly
+        ang_x = math.radians(TILT_BASE_DEG + TILT_AMP_DEG * math.cos(phase))
+
         cy, sy = math.cos(ang_y * 0.5), math.sin(ang_y * 0.5)
         cx, sx = math.cos(ang_x * 0.5), math.sin(ang_x * 0.5)
         # q = q_y * q_x
         rots.append((cy * sx, sy * cx, -sy * sx, cy * cx))
 
-    t_acc = b.add(b"".join(struct.pack("<f", t) for t in times), 5126, "SCALAR", n_keys, None, ([0.0], [BOB_SECONDS]))
+    t_acc = b.add(b"".join(struct.pack("<f", t) for t in times), 5126, "SCALAR", n_keys, None, ([0.0], [LOOP_SECONDS]))
     p_acc = b.add(b"".join(struct.pack("<3f", *v) for v in trans), 5126, "VEC3", n_keys)
     r_acc = b.add(b"".join(struct.pack("<4f", *q) for q in rots), 5126, "VEC4", n_keys)
     s_acc = b.add(struct.pack("<3f", 1.0, 1.0, 1.0) * n_keys, 5126, "VEC3", n_keys)
@@ -214,8 +228,9 @@ def build_cartridge_gltf() -> dict:
     return {
         "asset": {"version": "2.0", "generator": "3DS Y GBA make-cartridge3d.py"},
         "scene": 0,
-        "scenes": [{"nodes": [0, 1]}],
+        "scenes": [{"nodes": [0, 2]}],
         "nodes": [
+            {"name": "Stage", "children": [1]},
             {"name": "Cartridge", "mesh": 0, "translation": [0.0, CARTRIDGE_Y, 0.0]},
             {"name": "Name", "mesh": 1},
         ],
@@ -262,16 +277,16 @@ def build_cartridge_gltf() -> dict:
         "accessors": b.accessors,
         "animations": [
             {
-                "name": "Float",
+                "name": "ShowcaseFloat",
                 "samplers": [
                     {"input": t_acc, "output": p_acc, "interpolation": "LINEAR"},
                     {"input": t_acc, "output": r_acc, "interpolation": "LINEAR"},
                     {"input": t_acc, "output": s_acc, "interpolation": "LINEAR"},
                 ],
                 "channels": [
-                    {"sampler": 0, "target": {"node": 0, "path": "translation"}},
-                    {"sampler": 1, "target": {"node": 0, "path": "rotation"}},
-                    {"sampler": 2, "target": {"node": 0, "path": "scale"}},
+                    {"sampler": 0, "target": {"node": 1, "path": "translation"}},
+                    {"sampler": 1, "target": {"node": 1, "path": "rotation"}},
+                    {"sampler": 2, "target": {"node": 1, "path": "scale"}},
                 ],
             }
         ],
@@ -307,6 +322,15 @@ def apply_hardware_fixes(cgfx) -> None:
                 if st.usage in (VertexAttributeUsage.BoneIndex, VertexAttributeUsage.BoneWeight):
                     sys.exit("Error: mesh has bone weights: " + shape.name)
 
+    # Keep both the floating stage pivot and title strip Y-axial billboarded so the
+    # HOME Menu turntable never hides the front GBA cartridge artwork behind its back!
+    stage_bone = model.skeleton.bones["Stage"]
+    cart_bone = model.skeleton.bones["Cartridge"]
+    if cart_bone.parent is not stage_bone or stage_bone.joint_id >= cart_bone.joint_id:
+        sys.exit("Error: Stage bone must be the topological parent of Cartridge")
+
+    stage_bone.billboard_mode = BillboardMode.YAxial
+    cart_bone.billboard_mode = BillboardMode.Off
     model.skeleton.bones["Name"].billboard_mode = BillboardMode.YAxial
 
     for mat_name in model.materials:

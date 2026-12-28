@@ -25,27 +25,39 @@ body {
   image-rendering: crisp-edges;
 }
 
-/* Smooth 4s 3D floating & turning animation matching cartridge3d.cgfx on real 3DS hardware */
+/* Front-focused 5.6s showcase 3D float & gentle pan matching cartridge3d.cgfx on real 3DS hardware */
 @keyframes gbaCartFloat3d {
   0% {
-    transform: translateY(0px) rotateY(-17deg) rotateX(6deg);
+    transform: translateY(0px) rotateY(0deg) rotateX(6deg);
   }
-  25% {
-    transform: translateY(-5px) rotateY(0deg) rotateX(2deg);
+  12% {
+    transform: translateY(-4px) rotateY(4deg) rotateX(5deg);
+  }
+  26% {
+    transform: translateY(0px) rotateY(15deg) rotateX(3deg);
+  }
+  38% {
+    transform: translateY(4px) rotateY(4deg) rotateX(5deg);
   }
   50% {
-    transform: translateY(0px) rotateY(17deg) rotateX(-5deg);
+    transform: translateY(0px) rotateY(0deg) rotateX(6deg);
   }
-  75% {
-    transform: translateY(5px) rotateY(0deg) rotateX(2deg);
+  62% {
+    transform: translateY(-4px) rotateY(-4deg) rotateX(5deg);
+  }
+  76% {
+    transform: translateY(0px) rotateY(-15deg) rotateX(3deg);
+  }
+  88% {
+    transform: translateY(4px) rotateY(-4deg) rotateX(5deg);
   }
   100% {
-    transform: translateY(0px) rotateY(-17deg) rotateX(6deg);
+    transform: translateY(0px) rotateY(0deg) rotateX(6deg);
   }
 }
 
 .animate-gba-cart-3d {
-  animation: gbaCartFloat3d 4.2s ease-in-out infinite;
+  animation: gbaCartFloat3d 5.6s ease-in-out infinite;
   transform-style: preserve-3d;
 }
 
