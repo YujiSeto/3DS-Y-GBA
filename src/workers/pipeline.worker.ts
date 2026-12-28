@@ -385,7 +385,8 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         );
         const bodyFaceLabel256x128 = compose3dCartridgeBodyFaceTexture(
           artifacts.cartridgeLabelRgba,
-          artifacts.shellRgb
+          artifacts.shellRgb,
+          artifacts.lipRgb
         );
 
         const wasmResult = await executeWasmCiaPipeline({

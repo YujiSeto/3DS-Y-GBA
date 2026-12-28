@@ -3,22 +3,19 @@
 Builds the animated 3D Game Boy Advance Cartridge CGFX banner template
 (`public/wasm/cartridge3d.cgfx`) for Nintendo 3DS HOME Menu.
 
-Strictly follows every real-hardware constraint verified on real Nintendo 3DS
-hardware (bheppe/iconmaker-3ds & pycgfx):
-- Flat 1-level 2-bone skeleton directly under Scene root (`Cartridge` + `Name`, ZERO nested parent bones)
-- Clean box/quad geometry (zero crash-prone animated rounded triangle fans)
-- Every material carries a PICA200 texture (untextured materials crash HOME Menu)
-- Every mesh bound to its node's bone, zero skinning, matte materials
-- Node `Cartridge` smoothly bobs vertically (4.0s, 33 keyframes, calm upright rotation)
-  while HOME Menu orbits it cleanly in 3D, with sculpted front GBA face + game logo
-  on BOTH sides (+Z and -Z, non-mirrored) so the front cartridge is always visible!
-- Node `Name` uses `BillboardMode.YAxial` so the floating game title always faces the player
+Follows the EXACT real-3DS-hardware-verified topology of bheppe/iconmaker-3ds
+(`square_tile`, 6 quads / 24 vertices on Tile + 1 quad / 4 vertices on Name,
+3 materials, 3 textures, flat 2-bone skeleton, 33-keyframe 4.0s vertical bob):
+- The wide 15.0 x 9.4 front & rear faces carry an RGBA4444 alpha-masked
+  sculpted GBA cartridge silhouette (overhanging top shoulder lip, rounded corners,
+  step-in shoulder notches, recessed logo sticker, and bottom insertion triangle).
+- The 4 side rim quads give solid 3D plastic cartridge thickness in BODY color.
+- Node `Name` uses `BillboardMode.YAxial` so the floating game title always faces the player.
 
-Swappable TXOB textures (4 slots, unambiguously identified by exact dimensions):
-- 256x128 RGB565   -> LABEL (full front GBA cartridge body face + recessed logo sticker + bottom triangle)
+Swappable TXOB textures (3 slots, unambiguously identified by exact dimensions):
+- 256x128 RGBA4444 -> LABEL (alpha-masked full GBA cartridge silhouette + metallic logo sticker)
 - 256x64  RGBA4444 -> NAME  (transparent camera-facing title strip below cartridge)
-- 16x16   RGB565   -> BODY  (shaded 3D cartridge plastic side walls & recessed top pill groove)
-- 8x8     RGB565   -> LIP   (bright overhanging GBA top shoulder grip lip)
+- 8x8     RGB565   -> BODY  (3D cartridge plastic side rim color)
 
 Usage:
   python3 scripts/make-cartridge3d.py <path/to/pycgfx> <output/cartridge3d.cgfx>
@@ -35,11 +32,15 @@ import sys
 import tempfile
 
 
-CARTRIDGE_Y = 2.5
-NAME_W = 24.0
-NAME_Y = -7.95
-BOB_AMP = 0.42
-BOB_SECONDS = 4.0
+# Hardware-verified 3DS HOME Menu viewport fits roughly y -8..9 around x = 0
+CART_W = 15.0
+CART_H = 9.4
+CART_D = 0.96
+TILE_Y = 2.85
+NAME_W = 25.0
+NAME_Y = -7.9
+BOB = 0.4
+SECONDS = 4.0
 
 
 def noise_png(w: int, h: int) -> bytes:
@@ -64,7 +65,7 @@ def solid_png(w: int, h: int, rgb: tuple[int, int, int]) -> bytes:
     return buf.getvalue()
 
 
-class GltfBuilder:
+class Builder:
     def __init__(self) -> None:
         self.buf = bytearray()
         self.views: list[dict] = []
@@ -93,7 +94,7 @@ class GltfBuilder:
         pos, nrm, uvs, idx = [], [], [], []
         for quad in quads:
             verts, normal = quad[0], quad[1]
-            uv = quad[2] if len(quad) > 2 else [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
+            uv = quad[2] if len(quad) > 2 else [(0.0, 0.0)] * 4
             base = len(pos)
             pos.extend(verts)
             nrm.extend([normal] * 4)
@@ -139,78 +140,57 @@ class GltfBuilder:
         }
 
 
-def box_quads(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> list:
-    """Six outward-facing CCW quads forming a clean solid 3D box."""
-    return [
-        # Front (+Z)
-        ([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], (0, 0, 1)),
-        # Back (-Z)
-        ([(x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0)], (0, 0, -1)),
+def gba_cartridge_box(b: Builder):
+    """Exact 6-quad (24-vertex) hardware-proven box topology matching iconmaker-3ds:
+    - Front & rear faces (2 quads, material 0 `Label`, alpha-masked GBA cartridge silhouette)
+    - 4 side rim quads (material 1 `Body`), inset to the straight body edges so no corner
+      sticks out past the alpha-masked shoulder overhang or rounded corners!
+    """
+    hx, hy, hz = CART_W / 2.0, CART_H / 2.0, CART_D / 2.0
+    uv = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
+    front = ([(-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz)], (0, 0, 1), uv)
+    rear = ([(hx, -hy, -hz), (-hx, -hy, -hz), (-hx, hy, -hz), (hx, hy, -hz)], (0, 0, -1), uv)
+
+    # Side walls tucked slightly inside the lower GBA body silhouette (x: +/-6.75, y: -4.45..+4.45)
+    sx = hx * 0.895
+    sy_bot = -hy * 0.92
+    sy_top = hy * 0.90
+    top_x = hx * 0.86
+    sides = [
         # Right (+X)
-        ([(x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1)], (1, 0, 0)),
+        ([(sx, sy_bot, hz), (sx, sy_bot, -hz), (sx, sy_top, -hz), (sx, sy_top, hz)], (1, 0, 0)),
         # Left (-X)
-        ([(x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0)], (-1, 0, 0)),
+        ([(-sx, sy_bot, -hz), (-sx, sy_bot, hz), (-sx, sy_top, hz), (-sx, sy_top, -hz)], (-1, 0, 0)),
         # Top (+Y)
-        ([(x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0)], (0, 1, 0)),
+        ([(-top_x, hy * 0.96, hz), (top_x, hy * 0.96, hz), (top_x, hy * 0.96, -hz), (-top_x, hy * 0.96, -hz)], (0, 1, 0)),
         # Bottom (-Y)
-        ([(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], (0, -1, 0)),
+        ([(-top_x, -hy * 0.96, -hz), (top_x, -hy * 0.96, -hz), (top_x, -hy * 0.96, hz), (-top_x, -hy * 0.96, hz)], (0, -1, 0)),
     ]
+    return b.prim([front, rear], 0), b.prim(sides, 1)
 
 
 def build_cartridge_gltf() -> dict:
-    b = GltfBuilder()
+    b = Builder()
+    faces, body = gba_cartridge_box(b)
 
-    # 1. Main wide horizontal GBA Cartridge shell body (14.4 x 7.2 x 1.54, exact 2:1 front face!)
-    body_quads = box_quads(-7.2, 7.2, -4.15, 3.05, -0.77, 0.77)
-    # Recessed bottom edge connector block
-    body_quads.extend(box_quads(-6.2, 6.2, -4.52, -4.15, -0.62, 0.62))
-    # Sculpted 3D dark inset pill groove bar on BOTH front & back of the overhanging top lip
-    body_quads.extend(box_quads(-4.65, 4.65, 3.58, 4.36, -1.02, 1.02))
-    prim_body = b.prim(body_quads, material=1)
-
-    # 2. Iconic overhanging GBA top shoulder grip lip (+0.6 wider each side, thicker front/back)
-    lip_quads = box_quads(-7.8, 7.8, 3.02, 4.95, -0.97, 0.97)
-    # Subtle molded side grip rails
-    lip_quads.extend(box_quads(-7.48, -7.18, -2.95, 3.02, -0.64, 0.64))
-    lip_quads.extend(box_quads(7.18, 7.48, -2.95, 3.02, -0.64, 0.64))
-    prim_lip = b.prim(lip_quads, material=2)
-
-    # 3. Full sculpted GBA cartridge front body faceplate (overhang shadow + side channels +
-    #    recessed dark sticker bezel + glossy game logo sticker + bottom downward triangle)
-    #    Placed on BOTH +Z and -Z with non-mirrored left-to-right UVs so the front cartridge
-    #    and logo stay cleanly visible throughout the HOME Menu's entire 3D rotation!
-    label_uv = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
-    label_quads = [
-        # Front (+Z) full 2:1 body faceplate
-        ([(-7.15, -4.12, 0.805), (7.15, -4.12, 0.805), (7.15, 3.03, 0.805), (-7.15, 3.03, 0.805)], (0, 0, 1), label_uv),
-        # Rear (-Z) matching non-mirrored 2:1 body faceplate so there is never a blank backside
-        ([(7.15, -4.12, -0.805), (-7.15, -4.12, -0.805), (-7.15, 3.03, -0.805), (7.15, 3.03, -0.805)], (0, 0, -1), label_uv),
-    ]
-    prim_label = b.prim(label_quads, material=0)
-
-    # 4. Camera-facing floating game title strip (24.0 x 6.0, exact 4:1 matching 256x64 NAME)
     nx0, nx1, ny0, ny1 = -NAME_W / 2.0, NAME_W / 2.0, NAME_Y, NAME_Y + NAME_W / 4.0
-    prim_name = b.prim(
-        [([(nx0, ny0, 0.0), (nx1, ny0, 0.0), (nx1, ny1, 0.0), (nx0, ny1, 0.0)], (0, 0, 1), label_uv)],
-        material=3,
+    name = b.prim(
+        [([(nx0, ny0, 0.0), (nx1, ny0, 0.0), (nx1, ny1, 0.0), (nx0, ny1, 0.0)], (0, 0, 1), [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)])],
+        2,
     )
 
-    # Smooth 4.0-second vertical bob (33 keyframes; calm upright rotation & unit scale
-    # matching bheppe/iconmaker-3ds real-hardware-verified animation channels!)
-    n_keys = 33
-    times = [BOB_SECONDS * i / (n_keys - 1) for i in range(n_keys)]
-    trans = [(0.0, CARTRIDGE_Y + BOB_AMP * math.sin(2.0 * math.pi * t / BOB_SECONDS), 0.0) for t in times]
+    # Smooth 4.0-second vertical bob (33 keyframes; exact channel layout proven on real 3DS hardware)
+    n = 33
+    times = [SECONDS * i / (n - 1) for i in range(n)]
+    trans = [(0.0, TILE_Y + BOB * math.sin(2.0 * math.pi * t / SECONDS), 0.0) for t in times]
+    t_acc = b.add(b"".join(struct.pack("<f", t) for t in times), 5126, "SCALAR", n, None, ([0.0], [SECONDS]))
+    p_acc = b.add(b"".join(struct.pack("<3f", *v) for v in trans), 5126, "VEC3", n)
+    r_acc = b.add(struct.pack("<4f", 0.0, 0.0, 0.0, 1.0) * n, 5126, "VEC4", n)
+    s_acc = b.add(struct.pack("<3f", 1.0, 1.0, 1.0) * n, 5126, "VEC3", n)
 
-    t_acc = b.add(b"".join(struct.pack("<f", t) for t in times), 5126, "SCALAR", n_keys, None, ([0.0], [BOB_SECONDS]))
-    p_acc = b.add(b"".join(struct.pack("<3f", *v) for v in trans), 5126, "VEC3", n_keys)
-    r_acc = b.add(struct.pack("<4f", 0.0, 0.0, 0.0, 1.0) * n_keys, 5126, "VEC4", n_keys)
-    s_acc = b.add(struct.pack("<3f", 1.0, 1.0, 1.0) * n_keys, 5126, "VEC3", n_keys)
-
-    # Distinct texture dimensions guarantee unambiguous TXOB lookup in TypeScript!
     images = [
         ("LABEL", noise_png(256, 128)),
-        ("BODY", solid_png(16, 16, (54, 58, 112))),
-        ("LIP", solid_png(8, 8, (96, 102, 166))),
+        ("BODY", solid_png(8, 8, (54, 58, 112))),
         ("NAME", noise_png(256, 64)),
     ]
 
@@ -219,32 +199,30 @@ def build_cartridge_gltf() -> dict:
         "scene": 0,
         "scenes": [{"nodes": [0, 1]}],
         "nodes": [
-            {"name": "Cartridge", "mesh": 0, "translation": [0.0, CARTRIDGE_Y, 0.0]},
+            {"name": "Tile", "mesh": 0, "translation": [0.0, TILE_Y, 0.0]},
             {"name": "Name", "mesh": 1},
         ],
         "meshes": [
-            {"name": "Cartridge", "primitives": [prim_label, prim_body, prim_lip]},
-            {"name": "Name", "primitives": [prim_name]},
+            {"name": "Tile", "primitives": [faces, body]},
+            {"name": "Name", "primitives": [name]},
         ],
         "materials": [
             {
-                "name": "LABEL",
+                "name": "Label",
+                "alphaMode": "MASK",
+                "alphaCutoff": 0.5,
                 "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0},
             },
             {
-                "name": "BODY",
+                "name": "Body",
                 "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}, "metallicFactor": 0},
             },
             {
-                "name": "LIP",
-                "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}, "metallicFactor": 0},
-            },
-            {
-                "name": "NAME",
+                "name": "NameText",
                 "alphaMode": "MASK",
                 "alphaCutoff": 0.5,
                 "doubleSided": True,
-                "pbrMetallicRoughness": {"baseColorTexture": {"index": 3}, "metallicFactor": 0},
+                "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}, "metallicFactor": 0},
             },
         ],
         "textures": [{"source": i, "sampler": 0} for i in range(len(images))],
@@ -265,7 +243,7 @@ def build_cartridge_gltf() -> dict:
         "accessors": b.accessors,
         "animations": [
             {
-                "name": "Float",
+                "name": "Bob",
                 "samplers": [
                     {"input": t_acc, "output": p_acc, "interpolation": "LINEAR"},
                     {"input": t_acc, "output": r_acc, "interpolation": "LINEAR"},
@@ -339,8 +317,9 @@ def main() -> None:
     orig_to_txob = pycgfx.swizzler.to_txob
 
     def patched_to_txob(im):
-        # NAME (256x64) needs transparency (RGBA4); LABEL/BODY/LIP are opaque (RGB565)
-        fmt = TextureFormat.RGBA4 if im.size == (256, 64) else TextureFormat.RGB565
+        # LABEL (256x128) and NAME (256x64) use RGBA4 for alpha-masked silhouette/pill;
+        # BODY (8x8) is opaque RGB565
+        fmt = TextureFormat.RGBA4 if im.size in ((256, 128), (256, 64)) else TextureFormat.RGB565
         return orig_to_txob(im, fmt)
 
     pycgfx.swizzler.to_txob = patched_to_txob

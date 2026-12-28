@@ -74,11 +74,13 @@ export function synthesizeBannerWav(preset: BannerJinglePreset): Uint8Array {
   const sampleRate = DEFAULT_SAMPLE_RATE;
 
   if (preset === "silent") {
-    return encodePcm16StereoWav(new Int16Array(Math.floor(sampleRate * 0.25)), sampleRate);
+    const silentSamples = Math.floor(sampleRate * 0.25) & ~15;
+    return encodePcm16StereoWav(new Int16Array(silentSamples), sampleRate);
   }
 
-  const durationSec = preset === "retro-arpeggio" ? 1.85 : 1.65;
-  const totalSamples = Math.floor(sampleRate * durationSec);
+  // Exact 1.6s whole 16-sample blocks matching hardware-verified 3DS HOME Menu CWAV chimes
+  const durationSec = 1.6;
+  const totalSamples = Math.floor(sampleRate * durationSec) & ~15;
   const mix = new Float32Array(totalSamples);
 
   const addTone = (

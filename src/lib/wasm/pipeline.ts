@@ -260,7 +260,25 @@ export async function executeWasmCiaPipeline(
     throw new Error(`bannertool exited with non-zero code ${bannerExit}.`);
   }
 
-  const bannerBinBytes = new Uint8Array(bannertool.FS.readFile("/work/banner.bin"));
+  const rawBannerBytes = new Uint8Array(bannertool.FS.readFile("/work/banner.bin"));
+  // Ensure CWAV audio block offset (CBMD header +0x84) is 32-byte aligned for real 3DS DSP hardware
+  let bannerBinBytes = rawBannerBytes;
+  if (rawBannerBytes.byteLength >= 0x88) {
+    const bView = new DataView(
+      rawBannerBytes.buffer,
+      rawBannerBytes.byteOffset,
+      rawBannerBytes.byteLength
+    );
+    const cwavOff = bView.getUint32(0x84, true);
+    const padNeeded = (32 - (cwavOff & 31)) & 31;
+    if (padNeeded > 0 && cwavOff >= 0x88 && cwavOff < rawBannerBytes.byteLength) {
+      const aligned = new Uint8Array(rawBannerBytes.byteLength + padNeeded);
+      aligned.set(rawBannerBytes.subarray(0, cwavOff), 0);
+      aligned.set(rawBannerBytes.subarray(cwavOff), cwavOff + padNeeded);
+      new DataView(aligned.buffer).setUint32(0x84, cwavOff + padNeeded, true);
+      bannerBinBytes = aligned;
+    }
+  }
   log(`[bannertool] Generated banner.bin (${bannerBinBytes.byteLength} bytes).`);
 
   // Stage 2: makerom -f cia

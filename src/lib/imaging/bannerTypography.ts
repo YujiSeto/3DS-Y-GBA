@@ -521,14 +521,18 @@ export function render3dCartridgeLabelTexture(options: {
 }
 
 /**
- * Composites the 256x128 metallic logo sticker inside the sculpted GBA cartridge body faceplate
- * (matching the website's 3D GBA cartridge: overhang cast shadow, shaded plastic shell gradient,
- * left/right side grip channels, inset dark rounded sticker bezel, and centered downward triangle)
- * for direct injection into the 4-TXOB `LABEL` slot of `cartridge3d.cgfx`.
+ * Composites the complete alpha-masked 256x128 GBA Cartridge silhouette (matching
+ * the sleek website cartridge 1:1!) for the RGBA4444 `LABEL` TXOB of `cartridge3d.cgfx`:
+ * - Rounded overhanging top shoulder lip (`y: 1..28`) with dark `"GAME BOY ADVANCE"` pill groove
+ * - Transparent side step-in notches (`x: 0..10` & `246..256`, `y: 28..128`) cut out cleanly via alpha mask
+ * - Shaded horizontal GBA body (`x: 10..246, y: 28..127`), overhang cast shadow & side grip channels
+ * - Recessed dark sticker bezel well (`x: 23..233, y: 33..110`) framing the metallic game logo sticker
+ * - Iconic centered downward embossed insertion triangle (`y: 114..122`)
  */
 export function compose3dCartridgeBodyFaceTexture(
   stickerRgba256x128: Uint8ClampedArray,
-  shellRgb: [number, number, number]
+  shellRgb: [number, number, number],
+  lipRgb: [number, number, number]
 ): Uint8ClampedArray {
   const width = 256;
   const height = 128;
@@ -541,49 +545,114 @@ export function compose3dCartridgeBodyFaceTexture(
   const ctx = canvas.getContext("2d");
   if (!ctx) return stickerRgba256x128;
 
+  // Transparent background outside the sculpted GBA cartridge silhouette (alpha = 0)
+  ctx.clearRect(0, 0, width, height);
+
   const darkShellRgb: [number, number, number] = [
     Math.max(0, shellRgb[0] - 34),
     Math.max(0, shellRgb[1] - 34),
     Math.max(0, shellRgb[2] - 34),
   ];
+  const grooveRgb: [number, number, number] = [
+    Math.max(0, shellRgb[0] - 46),
+    Math.max(0, shellRgb[1] - 46),
+    Math.max(0, shellRgb[2] - 46),
+  ];
 
-  // 1. Shaded plastic GBA cartridge body vertical gradient (matches website DualScreenPreview)
-  const bodyGrad = ctx.createLinearGradient(0, 0, 0, height);
+  // 1. Main horizontal GBA cartridge body (`x: 10..246, y: 26..126`, narrower than top shoulder!)
+  const bodyX = 10;
+  const bodyY = 26;
+  const bodyW = 236;
+  const bodyH = 100;
+
+  ctx.save();
+  drawRoundedPill(ctx, bodyX, bodyY, bodyW, bodyH, 7);
+  ctx.clip();
+
+  const bodyGrad = ctx.createLinearGradient(0, bodyY, 0, bodyY + bodyH);
   bodyGrad.addColorStop(0, `rgb(${shellRgb.join(",")})`);
   bodyGrad.addColorStop(1, `rgb(${darkShellRgb.join(",")})`);
   ctx.fillStyle = bodyGrad;
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(bodyX, bodyY, bodyW, bodyH);
 
-  // 2. Soft drop shadow cast directly beneath the overhanging GBA top shoulder lip
-  const lipShadow = ctx.createLinearGradient(0, 0, 0, 10);
-  lipShadow.addColorStop(0, "rgba(0, 0, 0, 0.45)");
+  // Cast shadow directly beneath overhanging top shoulder lip
+  const lipShadow = ctx.createLinearGradient(0, 28, 0, 35);
+  lipShadow.addColorStop(0, "rgba(0, 0, 0, 0.5)");
   lipShadow.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = lipShadow;
-  ctx.fillRect(0, 0, width, 10);
+  ctx.fillRect(bodyX, 28, bodyW, 7);
 
-  // 3. Left & right molded vertical side grip channels
-  ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
-  ctx.fillRect(0, 8, 6, 98);
-  ctx.fillRect(width - 6, 8, 6, 98);
+  // Molded side grip channels along left & right edges of main body
+  ctx.fillStyle = "rgba(0, 0, 0, 0.30)";
+  ctx.fillRect(bodyX, 32, 5, 80);
+  ctx.fillRect(bodyX + bodyW - 5, 32, 5, 80);
   ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
-  ctx.fillRect(6, 8, 1.5, 98);
-  ctx.fillRect(width - 7.5, 8, 1.5, 98);
+  ctx.fillRect(bodyX + 5, 32, 1.5, 80);
+  ctx.fillRect(bodyX + bodyW - 6.5, 32, 1.5, 80);
 
-  // 4. Recessed dark sticker bezel well (x: 15..241, y: 8..108 -> crisp 226x100 well)
-  const wellX = 15;
-  const wellY = 8;
-  const wellW = 226;
-  const wellH = 100;
+  // Subtle dark outer body rim
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
+  ctx.lineWidth = 2;
+  drawRoundedPill(ctx, bodyX + 0.5, bodyY + 0.5, bodyW - 1, bodyH - 1, 7);
+  ctx.stroke();
+  ctx.restore();
 
-  drawRoundedPill(ctx, wellX - 2, wellY - 2, wellW + 4, wellH + 4, 6);
-  ctx.fillStyle = "rgba(8, 10, 16, 0.88)";
+  // 2. Iconic overhanging wider GBA top shoulder grip lip (`x: 2..254, y: 1..28`)
+  const lipX = 2;
+  const lipY = 1;
+  const lipW = 252;
+  const lipH = 27;
+
+  ctx.save();
+  drawRoundedPill(ctx, lipX, lipY, lipW, lipH, 9);
+  ctx.clip();
+
+  const lipGrad = ctx.createLinearGradient(0, lipY, 0, lipY + lipH);
+  lipGrad.addColorStop(0, `rgb(${lipRgb.join(",")})`);
+  lipGrad.addColorStop(1, `rgb(${shellRgb.join(",")})`);
+  ctx.fillStyle = lipGrad;
+  ctx.fillRect(lipX, lipY, lipW, lipH);
+
+  // Crisp top specular plastic highlight rim
+  ctx.fillStyle = "rgba(255, 255, 255, 0.30)";
+  ctx.fillRect(lipX, lipY, lipW, 2.5);
+
+  // Recessed dark rounded `"GAME BOY ADVANCE"` pill groove in the top lip
+  drawRoundedPill(ctx, 42, 6, 172, 16, 8);
+  ctx.fillStyle = `rgb(${grooveRgb.join(",")})`;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.48)";
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  ctx.fillStyle = "rgba(255, 255, 255, 0.50)";
+  ctx.font =
+    "800 8px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("GAME BOY ADVANCE", width / 2, 14.2);
+
+  // Outer lip edge framing
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.20)";
+  ctx.lineWidth = 1.5;
+  drawRoundedPill(ctx, lipX + 0.75, lipY + 0.75, lipW - 1.5, lipH - 1.5, 9);
+  ctx.stroke();
+  ctx.restore();
+
+  // 3. Recessed dark sticker bezel well (`x: 23..233, y: 34..110`)
+  const wellX = 23;
+  const wellY = 34;
+  const wellW = 210;
+  const wellH = 76;
+
+  drawRoundedPill(ctx, wellX - 2, wellY - 2, wellW + 4, wellH + 4, 5);
+  ctx.fillStyle = "rgba(8, 10, 16, 0.90)";
   ctx.fill();
 
-  // Subtle bottom catch-light under the recessed sticker bezel
   ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
-  ctx.fillRect(wellX + 3, wellY + wellH + 2.5, wellW - 6, 1.5);
+  ctx.fillRect(wellX + 4, wellY + wellH + 2.5, wellW - 8, 1.2);
 
-  // 5. Draw the 256x128 metallic logo sticker crisply clipped inside the recessed well
+  // 4. Composite the metallic game logo sticker crisply inside the recessed well
   const srcCanvas = new OffscreenCanvas(width, height);
   const sCtx = srcCanvas.getContext("2d");
   if (sCtx) {
@@ -600,22 +669,22 @@ export function compose3dCartridgeBodyFaceTexture(
     ctx.restore();
   }
 
-  // 6. Iconic centered downward embossed insertion triangle below the sticker (matches website!)
-  const triY = 114;
+  // 5. Centered downward embossed insertion triangle right below the sticker (`y: 114..122`)
+  const triY = 114.5;
   ctx.beginPath();
-  ctx.moveTo(width / 2 - 8, triY);
-  ctx.lineTo(width / 2 + 8, triY);
-  ctx.lineTo(width / 2, triY + 8);
+  ctx.moveTo(width / 2 - 7.5, triY);
+  ctx.lineTo(width / 2 + 7.5, triY);
+  ctx.lineTo(width / 2, triY + 7.5);
   ctx.closePath();
-  ctx.fillStyle = "rgba(0, 0, 0, 0.52)";
+  ctx.fillStyle = "rgba(0, 0, 0, 0.56)";
   ctx.fill();
 
   ctx.beginPath();
-  ctx.moveTo(width / 2 - 7, triY + 1);
-  ctx.lineTo(width / 2, triY + 8.8);
-  ctx.lineTo(width / 2 + 7, triY + 1);
+  ctx.moveTo(width / 2 - 6.5, triY + 1);
+  ctx.lineTo(width / 2, triY + 8.2);
+  ctx.lineTo(width / 2 + 6.5, triY + 1);
   ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 0.9;
   ctx.stroke();
 
   return new Uint8ClampedArray(ctx.getImageData(0, 0, width, height).data);

@@ -246,19 +246,20 @@ export function patchCartridge3dCgfx(
     writeTxobTexture(out, bodyLoc, makeShadedPlasticRgba(16, 16, sideTop, sideBottom));
   }
 
-  // Brighter highlight gradient on the overhanging GBA top shoulder lip
-  const lipLoc = findTxobBySize(out, 8, 8);
-  if (lipLoc) {
-    const lipHighlight: [number, number, number] = [
-      Math.min(255, textures.lipRgb[0] + 18),
-      Math.min(255, textures.lipRgb[1] + 18),
-      Math.min(255, textures.lipRgb[2] + 18),
+  // 8x8 side rim plastic texture (deep shaded cartridge color matching iconmaker-3ds BODY slot)
+  const rimLoc = findTxobBySize(out, 8, 8);
+  if (rimLoc) {
+    const rimTop: [number, number, number] = [
+      Math.max(0, textures.shellRgb[0] - 10),
+      Math.max(0, textures.shellRgb[1] - 10),
+      Math.max(0, textures.shellRgb[2] - 10),
     ];
-    writeTxobTexture(
-      out,
-      lipLoc,
-      makeShadedPlasticRgba(8, 8, lipHighlight, textures.shellRgb)
-    );
+    const rimBottom: [number, number, number] = [
+      Math.max(0, textures.shellRgb[0] - 42),
+      Math.max(0, textures.shellRgb[1] - 42),
+      Math.max(0, textures.shellRgb[2] - 42),
+    ];
+    writeTxobTexture(out, rimLoc, makeShadedPlasticRgba(8, 8, rimTop, rimBottom));
   }
 
   return out;

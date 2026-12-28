@@ -99,7 +99,10 @@ export function ForwarderStudio() {
     SMDH_REGION_FLAGS.REGION_FREE
   );
   const [smdhFlags, setSmdhFlags] = useState<number>(
-    SMDH_APP_FLAGS.VISIBLE | SMDH_APP_FLAGS.ALLOW_3D | SMDH_APP_FLAGS.RECORD_USAGE
+    SMDH_APP_FLAGS.VISIBLE |
+      SMDH_APP_FLAGS.ALLOW_3D |
+      SMDH_APP_FLAGS.EXTENDED_BANNER |
+      SMDH_APP_FLAGS.RECORD_USAGE
   );
   const [dither, setDither] = useState(true);
   const [backgroundHex, setBackgroundHex] = useState("#10131C");
