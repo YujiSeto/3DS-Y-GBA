@@ -881,6 +881,127 @@ function drawRetailBoxCase(
 }
 
 /**
+ * Trims transparent outer padding, uniform scanner margins, and faint 1-2px
+ * retail box-scan edges from cover art so 48x48 3DS icons render strictly
+ * edge-to-edge with zero artificial border.
+ */
+export function trimArtworkForFullBleedIcon(src: RgbaImage): RgbaImage {
+  const { width, height, data } = src;
+  if (width < 32 || height < 32) return src;
+
+  // 1. Trim transparent/semi-transparent outer margins (alpha < 210)
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const a = data[(y * width + x) * 4 + 3] ?? 255;
+      if (a >= 210) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX <= minX || maxY <= minY) return src;
+
+  // 2. Trim uniform solid scanner borders (up to 6% per edge) if outer rows/cols are flat
+  const isFlatRow = (y: number, x0: number, x1: number): boolean => {
+    const refIdx = (y * width + x0) * 4;
+    const r0 = data[refIdx] ?? 0;
+    const g0 = data[refIdx + 1] ?? 0;
+    const b0 = data[refIdx + 2] ?? 0;
+    const step = Math.max(1, Math.floor((x1 - x0) / 32));
+    for (let x = x0; x <= x1; x += step) {
+      const idx = (y * width + x) * 4;
+      if (
+        Math.abs((data[idx] ?? 0) - r0) +
+          Math.abs((data[idx + 1] ?? 0) - g0) +
+          Math.abs((data[idx + 2] ?? 0) - b0) >
+        28
+      ) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const isFlatCol = (x: number, y0: number, y1: number): boolean => {
+    const refIdx = (y0 * width + x) * 4;
+    const r0 = data[refIdx] ?? 0;
+    const g0 = data[refIdx + 1] ?? 0;
+    const b0 = data[refIdx + 2] ?? 0;
+    const step = Math.max(1, Math.floor((y1 - y0) / 32));
+    for (let y = y0; y <= y1; y += step) {
+      const idx = (y * width + x) * 4;
+      if (
+        Math.abs((data[idx] ?? 0) - r0) +
+          Math.abs((data[idx + 1] ?? 0) - g0) +
+          Math.abs((data[idx + 2] ?? 0) - b0) >
+        28
+      ) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const maxTrimY = Math.floor((maxY - minY + 1) * 0.06);
+  const maxTrimX = Math.floor((maxX - minX + 1) * 0.06);
+
+  let trimmedTop = 0;
+  while (trimmedTop < maxTrimY && minY < maxY && isFlatRow(minY, minX, maxX)) {
+    minY++;
+    trimmedTop++;
+  }
+  let trimmedBot = 0;
+  while (trimmedBot < maxTrimY && maxY > minY && isFlatRow(maxY, minX, maxX)) {
+    maxY--;
+    trimmedBot++;
+  }
+  let trimmedLeft = 0;
+  while (trimmedLeft < maxTrimX && minX < maxX && isFlatCol(minX, minY, maxY)) {
+    minX++;
+    trimmedLeft++;
+  }
+  let trimmedRight = 0;
+  while (trimmedRight < maxTrimX && maxX > minX && isFlatCol(maxX, minY, maxY)) {
+    maxX--;
+    trimmedRight++;
+  }
+
+  // 3. Subtle 2.5% bleed-in overscan on high-res retail scans (>= 64px) to remove faint scan edges
+  let cropW = maxX - minX + 1;
+  let cropH = maxY - minY + 1;
+  if (width >= 64 && height >= 64 && cropW >= 64 && cropH >= 64) {
+    const bleedX = Math.max(1, Math.round(cropW * 0.025));
+    const bleedY = Math.max(1, Math.round(cropH * 0.025));
+    minX += bleedX;
+    maxX -= bleedX;
+    minY += bleedY;
+    maxY -= bleedY;
+    cropW = maxX - minX + 1;
+    cropH = maxY - minY + 1;
+  }
+
+  if (minX === 0 && minY === 0 && cropW === width && cropH === height) {
+    return src;
+  }
+
+  const out = new Uint8ClampedArray(cropW * cropH * 4);
+  for (let y = 0; y < cropH; y++) {
+    const srcStart = ((minY + y) * width + minX) * 4;
+    const dstStart = y * cropW * 4;
+    out.set(data.subarray(srcStart, srcStart + cropW * 4), dstStart);
+  }
+  return { width: cropW, height: cropH, data: out };
+}
+
+/**
  * Composes a 48x48 Nintendo 3DS HOME Menu large icon and its 24x24 small icon companion.
  */
 export function compose3dsIcons(options: IconComposeOptions): {
@@ -903,8 +1024,11 @@ export function compose3dsIcons(options: IconComposeOptions): {
     generateProceduralCoverArt(96, 96, options.title, options.gameCode, palette);
 
   if (options.preset === "full-bleed" || options.preset === "box-art") {
-    // True edge-to-edge full-bleed cover art — 3DS HOME Menu provides its own glossy tile frame
-    const art = resizeRgbaCover(sourceArt, 48, 48, options.scaling);
+    // True edge-to-edge full-cover artwork (trimmed of scan/alpha margins) — 3DS HOME Menu adds its own glossy tile frame
+    const trimmed = options.customArtwork
+      ? trimArtworkForFullBleedIcon(sourceArt)
+      : sourceArt;
+    const art = resizeRgbaCover(trimmed, 48, 48, options.scaling);
     blitRgba(icon48, art, 0, 0);
   } else if (options.preset === "vc-glass") {
     // Authentic Nintendo 3DS Virtual Console rounded glass bezel

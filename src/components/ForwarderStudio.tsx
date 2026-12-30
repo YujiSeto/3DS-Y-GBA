@@ -24,9 +24,7 @@ import {
 import { formatTitleId, type GbaRomInfo } from "@/lib/gba/parser";
 import type {
   BannerThemeId,
-  IconFramePreset,
   RgbaImage,
-  ScalingFilter,
 } from "@/lib/imaging/composer";
 import { buildCiaFileName } from "@/lib/qr/fbi";
 import type { RsfConfig } from "@/lib/rsf/generator";
@@ -87,12 +85,9 @@ export function ForwarderStudio() {
   const [shortTitle, setShortTitle] = useState("");
   const [longTitle, setLongTitle] = useState("");
   const [publisher, setPublisher] = useState("");
-  const [dither, setDither] = useState(true);
 
-  // Icon (bottom screen = Box Art), 3D Cartridge Banner (top screen = Cartridge Art), & Audio
-  const [iconPreset, setIconPreset] = useState<IconFramePreset>("box-art");
+  // Icon (bottom screen = edge-to-edge Full Cover), 3D Cartridge Banner, & Audio
   const [bannerTheme, setBannerTheme] = useState<BannerThemeId>("auto-cover");
-  const [scaling, setScaling] = useState<ScalingFilter>("smooth");
   const [bannerSubtitle, setBannerSubtitle] = useState("");
   const [customArtwork, setCustomArtwork] = useState<RgbaImage | null>(null);
   const [cartridgeArtwork, setCartridgeArtwork] = useState<RgbaImage | null>(null);
@@ -106,10 +101,8 @@ export function ForwarderStudio() {
   );
   const [rsf, setRsf] = useState<RsfConfig>(DEFAULT_RSF_CONFIG);
 
-  // WASM toolchain status & optional local ELF override
+  // WASM toolchain status
   const [wasmStatus, setWasmStatus] = useState<WasmToolchainStatus | null>(null);
-  const [customElfBytes, setCustomElfBytes] = useState<Uint8Array | null>(null);
-  const [customElfName, setCustomElfName] = useState<string | null>(null);
 
   // Compiled live worker artifacts
   const [artifacts, setArtifacts] = useState<CompiledStudioArtifacts | null>(null);
@@ -161,7 +154,6 @@ export function ForwarderStudio() {
           if (controller.signal.aborted) return;
           setCustomArtwork(decodedBox);
           setCartridgeArtwork(decodedLogo);
-          setIconPreset("box-art");
           setBannerTheme("auto-cover");
           setCoverState({
             status: "found",
@@ -303,13 +295,13 @@ export function ForwarderStudio() {
           SMDH_APP_FLAGS.ALLOW_3D |
           SMDH_APP_FLAGS.EXTENDED_BANNER |
           SMDH_APP_FLAGS.RECORD_USAGE,
-        dither,
+        dither: true,
         backgroundHex: "#10131C",
       },
       visuals: {
-        iconPreset,
+        iconPreset: "full-bleed",
         bannerTheme,
-        scaling,
+        scaling: "smooth",
         bannerSubtitle,
         showEngineBadge: false,
         customArtwork,
@@ -330,10 +322,7 @@ export function ForwarderStudio() {
     shortTitle,
     longTitle,
     publisher,
-    dither,
-    iconPreset,
     bannerTheme,
-    scaling,
     bannerSubtitle,
     customArtwork,
     cartridgeArtwork,
@@ -409,19 +398,6 @@ export function ForwarderStudio() {
     }
   }, []);
 
-  const handleSelectElfFile = useCallback(
-    async (file: File) => {
-      try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        setCustomElfBytes(bytes);
-        setCustomElfName(file.name);
-      } catch (err) {
-        setBuildError(err instanceof Error ? err.message : String(err));
-      }
-    },
-    []
-  );
-
   const handleRandomizeUniqueId = useCallback(() => {
     const randomOffset = Math.floor(Math.random() * 0x8000);
     setRsf((prev) => ({ ...prev, uniqueId: 0xf0000 + randomOffset }));
@@ -438,7 +414,7 @@ export function ForwarderStudio() {
     try {
       const result = await client.exportBuildKit(
         studioParams,
-        customElfBytes,
+        null,
         (evt) => {
           setProgressPercent(evt.percent);
           setProgressMessage(evt.message);
@@ -451,7 +427,7 @@ export function ForwarderStudio() {
     } finally {
       setIsBuilding(false);
     }
-  }, [studioParams, customElfBytes, getWasmBaseUrl]);
+  }, [studioParams, getWasmBaseUrl]);
 
   const handleBuildWasmCia = useCallback(async () => {
     const client = workerRef.current;
@@ -465,7 +441,7 @@ export function ForwarderStudio() {
       const result = await client.buildCiaWithWasm(
         studioParams,
         getWasmBaseUrl(),
-        customElfBytes,
+        null,
         (evt) => {
           setProgressPercent(evt.percent);
           setProgressMessage(evt.message);
@@ -481,21 +457,20 @@ export function ForwarderStudio() {
     } finally {
       setIsBuilding(false);
     }
-  }, [studioParams, customElfBytes, getWasmBaseUrl]);
+  }, [studioParams, getWasmBaseUrl]);
 
   const currentTitleId = formatTitleId(rsf.uniqueId);
   const canExport = Boolean(
     artifacts && artifacts.rsfValidation.valid && artifacts.audioMeta.valid
   );
   const hasTargetElf =
-    Boolean(customElfName) ||
-    (forwarder.packagingMode === "standalone"
+    forwarder.packagingMode === "standalone"
       ? forwarder.core === "mgba"
         ? Boolean(wasmStatus?.mgbaStandaloneElf)
         : Boolean(wasmStatus?.gpspStandaloneElf)
       : forwarder.core === "gpsp"
         ? Boolean(wasmStatus?.forwarderGpspElf)
-        : Boolean(wasmStatus?.forwarderMgbaElf));
+        : Boolean(wasmStatus?.forwarderMgbaElf);
   const isDirectCiaReady = Boolean(wasmStatus?.isWasmReady) && hasTargetElf;
 
   return (
@@ -570,48 +545,63 @@ export function ForwarderStudio() {
               </div>
             </div>
 
-            {/* Streamlined Advanced Drawer (Only Real Controls That Affect the Compiled .cia) */}
+            {/* Minimal Advanced Drawer (Audio Jingle & Unique ID only) */}
             {showAdvanced ? (
               <AdvancedOptionsPanel
-                romInfo={romInfo}
-                publisher={publisher}
                 rsf={rsf}
                 titleId={currentTitleId}
                 rsfValidation={artifacts?.rsfValidation ?? null}
-                iconPreset={iconPreset}
-                scaling={scaling}
-                dither={dither}
                 jinglePreset={jinglePreset}
                 customWavName={customWavName}
                 audioMeta={artifacts?.audioMeta ?? null}
-                customElfName={customElfName}
-                canExport={canExport}
-                isBuilding={isBuilding}
-                onChangePublisher={setPublisher}
                 onChangeRsf={(patch) =>
                   setRsf((prev) => ({ ...prev, ...patch }))
                 }
                 onRandomizeUniqueId={handleRandomizeUniqueId}
-                onChangeIconPreset={setIconPreset}
-                onChangeScaling={setScaling}
-                onChangeDither={setDither}
                 onChangeJinglePreset={setJinglePreset}
                 onUploadWav={(file) => void handleUploadWav(file)}
                 onClearWav={() => {
                   setCustomWavBytes(null);
                   setCustomWavName(null);
                 }}
-                onSelectElfFile={(file) => void handleSelectElfFile(file)}
-                onClearElfFile={() => {
-                  setCustomElfBytes(null);
-                  setCustomElfName(null);
-                }}
-                onExportBuildKit={() => void handleExportBuildKit()}
               />
             ) : null}
           </div>
         )}
       </main>
+
+      <footer className="border-t border-slate-800/60 py-4 text-center text-xs text-slate-500">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-4 px-4">
+          <span>3DS Y GBA — 100% client-side</span>
+          <span className="text-slate-700">•</span>
+          <a
+            href="https://github.com/sponsors/YujiSeto"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="transition hover:text-pink-300"
+          >
+            Sponsor on GitHub
+          </a>
+          <span className="text-slate-700">•</span>
+          <a
+            href="https://buymeacoffee.com/yujiseto"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="transition hover:text-amber-300"
+          >
+            Buy Me a Coffee
+          </a>
+          <span className="text-slate-700">•</span>
+          <a
+            href="https://github.com/YujiSeto/3DS-Y-GBA"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="transition hover:text-slate-200"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
 
       <PrivacyAuditModal
         isOpen={privacyOpen}

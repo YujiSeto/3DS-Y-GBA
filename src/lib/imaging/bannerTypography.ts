@@ -160,10 +160,10 @@ export function layoutGbaTitle(
   } = {}
 ): { lines: string[]; fontSize: number; scaleX: number } {
   const clean = (text || "GBA GAME").trim().replace(/\s+/g, " ").toUpperCase();
-  const maxSingle = options.maxSingleSize ?? 25;
-  const minSingle = options.minSingleSize ?? 19.5;
-  const maxTwo = options.maxTwoLineSize ?? 21.5;
-  const minTwo = options.minTwoLineSize ?? 11.5;
+  const maxSingle = options.maxSingleSize ?? 19.5;
+  const minSingle = options.minSingleSize ?? 17.5;
+  const maxTwo = options.maxTwoLineSize ?? 16.5;
+  const minTwo = options.minTwoLineSize ?? 10.5;
 
   const words = clean.split(" ").filter(Boolean);
 
@@ -248,9 +248,9 @@ function drawGbaOutlinedText(
   fontSize: number,
   scaleX = 1
 ): void {
-  const borderW = Math.max(3.6, Math.min(6.4, fontSize * 0.28));
-  const dropY = Math.max(1.8, fontSize * 0.12);
-  const dropX = Math.max(0.9, fontSize * 0.06);
+  const borderW = Math.max(2.8, Math.min(4.8, fontSize * 0.26));
+  const dropY = Math.max(1.5, fontSize * 0.11);
+  const dropX = Math.max(0.8, fontSize * 0.055);
 
   ctx.save();
   ctx.translate(cx, cy);
@@ -932,16 +932,16 @@ export function render3dNameStripTexture(title: string): Uint8ClampedArray {
 
   const layout = layoutGbaTitle(
     title || "GBA Game",
-    width - 20,
+    width - 30,
     (seg, sz) => {
       ctx.font = `italic 700 ${sz}px ${GBA_DISPLAY_FONT_FAMILY}`;
       return ctx.measureText(seg).width;
     },
     {
-      maxSingleSize: 25,
-      minSingleSize: 19.5,
-      maxTwoLineSize: 21.5,
-      minTwoLineSize: 12,
+      maxSingleSize: 19.5,
+      minSingleSize: 17.5,
+      maxTwoLineSize: 16.5,
+      minTwoLineSize: 10.5,
     }
   );
 
@@ -959,7 +959,7 @@ export function render3dNameStripTexture(title: string): Uint8ClampedArray {
       layout.scaleX
     );
   } else {
-    const halfStep = Math.min(15.5, Math.max(10.5, layout.fontSize * 0.64));
+    const halfStep = Math.min(12.5, Math.max(8.5, layout.fontSize * 0.66));
     drawGbaOutlinedText(
       ctx,
       layout.lines[0] ?? "",

@@ -1,6 +1,6 @@
 "use client";
 
-import { Lock, RotateCcw } from "lucide-react";
+import { Coffee, Heart, Lock, RotateCcw } from "lucide-react";
 
 interface StudioHeaderProps {
   hasLoadedRom: boolean;
@@ -26,6 +26,28 @@ export function StudioHeader({
         </div>
 
         <div className="flex items-center gap-2">
+          <a
+            href="https://github.com/sponsors/YujiSeto"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Sponsor on GitHub"
+            className="hidden items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/70 px-2.5 py-1 text-[11px] font-medium text-slate-400 transition hover:border-pink-500/40 hover:text-pink-300 sm:inline-flex"
+          >
+            <Heart className="h-3 w-3 text-pink-400" />
+            <span>Sponsor</span>
+          </a>
+
+          <a
+            href="https://buymeacoffee.com/yujiseto"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Buy Me a Coffee"
+            className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-200 transition hover:border-amber-400/50 hover:bg-amber-500/15"
+          >
+            <Coffee className="h-3 w-3 text-amber-300" />
+            <span className="hidden sm:inline">Coffee</span>
+          </a>
+
           <button
             type="button"
             onClick={onOpenPrivacyAudit}
