@@ -67,7 +67,10 @@ async function ensureGbaFontLoaded(baseUrl?: string): Promise<void> {
         const resp = await fetch(url);
         if (!resp.ok) return;
         const buf = await resp.arrayBuffer();
-        const face = new FontFace("GbaDisplay", buf);
+        const face = new FontFace("GbaDisplay", buf, {
+        weight: "700",
+        style: "italic",
+      });
         await face.load();
         workerFonts.add(face);
       } catch {
@@ -135,6 +138,9 @@ function compileStudioArtifacts(
     height: 128,
     data: cartridgeLabelRgba,
   };
+  const nameStripRgba = render3dNameStripTexture(
+    params.smdh.shortTitle || params.romInfo.suggestedDisplayTitle
+  );
 
   if (emitSteps) {
     emitProgress(id, "icons", "Composing 48x48 and 24x24 Nintendo 3DS icons...", 15);
@@ -239,6 +245,7 @@ function compileStudioArtifacts(
     decodedIcon24Rgba: decoded.smallIconRgba,
     bannerRgba: bannerImg.data,
     cartridgeLabelRgba,
+    nameStripRgba,
     shellRgb,
     lipRgb,
     icon48Png,
@@ -323,6 +330,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
             artifacts.decodedIcon24Rgba.buffer,
             artifacts.bannerRgba.buffer,
             artifacts.cartridgeLabelRgba.buffer,
+            artifacts.nameStripRgba.buffer,
             artifacts.icon48Png.buffer,
             artifacts.icon24Png.buffer,
             artifacts.bannerPng.buffer,
@@ -411,9 +419,6 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           85
         );
 
-        const name256x64 = render3dNameStripTexture(
-          req.params.smdh.shortTitle || req.params.romInfo.suggestedDisplayTitle
-        );
         const bodyFaceLabel256x128 = compose3dCartridgeBodyFaceTexture(
           artifacts.cartridgeLabelRgba,
           artifacts.shellRgb,
@@ -427,7 +432,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           bannerPng: artifacts.bannerPng,
           cartridge3dTextures: {
             label256x128: bodyFaceLabel256x128,
-            name256x64,
+            name256x64: artifacts.nameStripRgba,
             shellRgb: artifacts.shellRgb,
             lipRgb: artifacts.lipRgb,
           },

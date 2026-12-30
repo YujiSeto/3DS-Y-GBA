@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import { Audiowide, Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
+import { Chakra_Petch, Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 
-const audiowide = Audiowide({
+const chakraPetch = Chakra_Petch({
   subsets: ["latin"],
-  weight: "400",
+  weight: "700",
+  style: "italic",
   variable: "--font-gba",
   display: "swap",
 });
@@ -41,7 +42,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${audiowide.variable} ${spaceGrotesk.variable} ${inter.variable} ${jetbrainsMono.variable} dark`}
+      className={`${chakraPetch.variable} ${spaceGrotesk.variable} ${inter.variable} ${jetbrainsMono.variable} dark`}
     >
       <body className="min-h-screen bg-[#0B0D13] text-slate-100 font-sans antialiased selection:bg-indigo-500/35 selection:text-indigo-100">
         {children}

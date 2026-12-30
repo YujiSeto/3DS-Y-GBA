@@ -5,6 +5,7 @@ import { Play, Square } from "lucide-react";
 
 interface DualScreenPreviewProps {
   cartridgeLabelRgba: Uint8ClampedArray | null;
+  nameStripRgba: Uint8ClampedArray | null;
   shellRgb: [number, number, number];
   lipRgb: [number, number, number];
   icon48Rgba: Uint8ClampedArray | null;
@@ -47,6 +48,7 @@ const RgbaCanvas = memo(function RgbaCanvas({
 
 export function DualScreenPreview({
   cartridgeLabelRgba,
+  nameStripRgba,
   shellRgb,
   lipRgb,
   icon48Rgba,
@@ -146,7 +148,7 @@ export function DualScreenPreview({
                 className="flex h-[13px] w-[66%] items-center justify-center rounded-full border border-black/45 shadow-inner"
                 style={{ background: darkShellCss }}
               >
-                <span className="inline-block -skew-x-[10deg] font-gba text-[6.5px] tracking-[0.14em] text-white/60">
+                <span className="font-gba text-[7px] font-bold italic tracking-[0.12em] text-white/60">
                   GAME BOY ADVANCE
                 </span>
               </div>
@@ -190,13 +192,20 @@ export function DualScreenPreview({
             </div>
           </div>
 
-          {/* Floating Camera-Facing Title Pill (matches NAME billboard in cartridge3d.cgfx) */}
-          <div className="mt-4 max-w-[238px] rounded-full border border-indigo-300/35 bg-[#0C101A]/92 px-4 py-1 text-center shadow-lg backdrop-blur-sm">
-            <p className="truncate font-gba text-[11px] uppercase tracking-[0.04em] text-white">
-              <span className="inline-block -skew-x-[9deg]">
+          {/* Floating Transparent GBA-Outlined Title (pixel-for-pixel match with 3DS NAME TXOB) */}
+          <div className="mt-2.5 flex h-[54px] w-[224px] items-center justify-center">
+            {nameStripRgba ? (
+              <RgbaCanvas
+                rgba={nameStripRgba}
+                width={256}
+                height={64}
+                className="h-auto w-full"
+              />
+            ) : (
+              <p className="truncate font-gba text-sm font-bold italic uppercase tracking-wide text-white">
                 {shortTitle || "GBA Game"}
-              </span>
-            </p>
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -208,10 +217,8 @@ export function DualScreenPreview({
 
       {/* 3DS Bottom Screen — Clean Edge-to-Edge HOME Menu Box Art Tile */}
       <div className="mx-auto max-w-[88%] rounded-2xl border border-slate-800 bg-[#0D1019] p-3.5">
-        <div className="mb-3 truncate text-center font-gba text-[11px] uppercase tracking-[0.04em] text-slate-200">
-          <span className="inline-block -skew-x-[9deg]">
-            {shortTitle || "GBA Game"}
-          </span>
+        <div className="mb-3 truncate text-center font-gba text-xs font-bold italic uppercase tracking-wide text-slate-200">
+          {shortTitle || "GBA Game"}
         </div>
 
         <div className="flex items-center justify-center gap-3">

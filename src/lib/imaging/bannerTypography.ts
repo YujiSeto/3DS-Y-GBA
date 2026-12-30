@@ -37,57 +37,250 @@ function wrapLines(
 ): string[] {
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return ["GBA Forwarder"];
+  if (maxLines <= 1) {
+    let single = words.join(" ");
+    while (single.length > 3 && ctx.measureText(single).width > maxWidth) {
+      single = `${single.slice(0, -2)}…`;
+    }
+    return [single];
+  }
 
   const lines: string[] = [];
-  let current = "";
+  let idx = 0;
 
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) lines.push(current);
-      current = word;
-      if (lines.length === maxLines - 1) break;
+  while (idx < words.length && lines.length < maxLines) {
+    // On the final allowed line, keep all remaining words and only ellipsize if needed
+    if (lines.length === maxLines - 1) {
+      let rest = words.slice(idx).join(" ");
+      while (rest.length > 3 && ctx.measureText(rest).width > maxWidth) {
+        rest = `${rest.slice(0, -2)}…`;
+      }
+      lines.push(rest);
+      break;
     }
-  }
 
-  if (current && lines.length < maxLines) {
+    let current = words[idx] ?? "";
+    idx++;
+    while (idx < words.length) {
+      const candidate = `${current} ${words[idx]}`;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+        idx++;
+      } else {
+        break;
+      }
+    }
     lines.push(current);
-  }
-
-  // Ellipsize last line if it still overflows maxWidth
-  const lastIdx = lines.length - 1;
-  if (lastIdx >= 0) {
-    let last = lines[lastIdx] ?? "";
-    while (last.length > 3 && ctx.measureText(last).width > maxWidth) {
-      last = `${last.slice(0, -2)}…`;
-    }
-    lines[lastIdx] = last;
   }
 
   return lines;
 }
 
-/** Font family registered from `/public/fonts/gba-display.ttf` inside the Web Worker */
+/** Font family registered from `/public/fonts/gba-display.ttf` (Chakra Petch Bold Italic) inside the Web Worker */
 export const GBA_DISPLAY_FONT_FAMILY =
-  "'GbaDisplay', 'Audiowide', 'Orbitron', system-ui, -apple-system, sans-serif";
+  "'GbaDisplay', 'Chakra Petch', system-ui, -apple-system, sans-serif";
 
-/** Draws centered Game Boy Advance slanted geometric display text around (cx, cy). */
-function drawGbaSlantedText(
+const ORPHAN_LINE_END_WORDS = new Set([
+  "THE",
+  "OF",
+  "A",
+  "AN",
+  "IN",
+  "ON",
+  "TO",
+  "FOR",
+  "AND",
+  "WITH",
+]);
+
+/**
+ * Pure balanced 2-line splitter for Game Boy Advance floating titles.
+ * Minimizes the wider line's width while strongly favoring natural subtitle breaks (`:`, `-`, `&`)
+ * and avoiding orphan articles/prepositions at the end of line 1
+ * so long titles (e.g. "Dragon Ball Z: The Legacy of Goku II") split cleanly
+ * without ever dropping words.
+ */
+export function chooseBalancedTwoLineSplit(
+  text: string,
+  measureWidth: (segment: string) => number
+): [string, string] | null {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return null;
+
+  let bestSplit: [string, string] = [words[0]!, words.slice(1).join(" ")];
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  for (let i = 1; i < words.length; i++) {
+    const left = words.slice(0, i).join(" ");
+    const right = words.slice(i).join(" ");
+    const wLeft = measureWidth(left);
+    const wRight = measureWidth(right);
+
+    let score = Math.max(wLeft, wRight) + Math.abs(wLeft - wRight) * 0.12;
+
+    // Strongly favor natural subtitle breaks after ':', '–', '—', or standalone '-' / '&'
+    const lastLeftWord = words[i - 1] ?? "";
+    const firstRightWord = words[i] ?? "";
+    if (lastLeftWord.endsWith(":")) {
+      score *= 0.72;
+    } else if (/[\-–—]$/.test(lastLeftWord) && firstRightWord !== "-") {
+      score *= 0.82;
+    } else if (lastLeftWord === "-" || lastLeftWord === "–" || lastLeftWord === "&") {
+      score *= 0.84;
+    }
+
+    // Penalize leaving dangling articles/prepositions like "THE" or "OF" at the end of line 1
+    const cleanLast = lastLeftWord.replace(/[^A-Z0-9]/g, "");
+    if (ORPHAN_LINE_END_WORDS.has(cleanLast)) {
+      score *= 1.18;
+    }
+
+    if (score < bestScore) {
+      bestScore = score;
+      bestSplit = [left, right];
+    }
+  }
+
+  return bestSplit;
+}
+
+/**
+ * Computes optimal single-line or balanced two-line layout + font size
+ * for a Game Boy Advance title inside a given box width without losing words.
+ */
+export function layoutGbaTitle(
+  text: string,
+  maxWidth: number,
+  measureAtSize: (segment: string, fontSize: number) => number,
+  options: {
+    maxSingleSize?: number;
+    minSingleSize?: number;
+    maxTwoLineSize?: number;
+    minTwoLineSize?: number;
+  } = {}
+): { lines: string[]; fontSize: number; scaleX: number } {
+  const clean = (text || "GBA GAME").trim().replace(/\s+/g, " ").toUpperCase();
+  const maxSingle = options.maxSingleSize ?? 25;
+  const minSingle = options.minSingleSize ?? 19.5;
+  const maxTwo = options.maxTwoLineSize ?? 21.5;
+  const minTwo = options.minTwoLineSize ?? 11.5;
+
+  const words = clean.split(" ").filter(Boolean);
+
+  // 1. Prefer crisp single line when it fits boldly without cramping
+  if (!clean.includes(":") || clean.length <= 14) {
+    for (let size = maxSingle; size >= minSingle; size -= 0.5) {
+      if (measureAtSize(clean, size) <= maxWidth) {
+        return { lines: [clean], fontSize: size, scaleX: 1 };
+      }
+    }
+  }
+
+  // 2. Single very long word (no spaces): shrink down or lightly condense horizontally
+  if (words.length < 2) {
+    for (let size = minSingle - 0.5; size >= minTwo; size -= 0.5) {
+      if (measureAtSize(clean, size) <= maxWidth) {
+        return { lines: [clean], fontSize: size, scaleX: 1 };
+      }
+    }
+    const w = measureAtSize(clean, minTwo);
+    return {
+      lines: [clean],
+      fontSize: minTwo,
+      scaleX: w > maxWidth ? Math.max(0.76, maxWidth / w) : 1,
+    };
+  }
+
+  // 3. Multi-word title: pick the most symmetric 2-line split and maximize font size
+  const split = chooseBalancedTwoLineSplit(clean, (seg) =>
+    measureAtSize(seg, 16)
+  )!;
+  const [line1, line2] = split;
+
+  for (let size = maxTwo; size >= minTwo; size -= 0.5) {
+    if (
+      measureAtSize(line1, size) <= maxWidth &&
+      measureAtSize(line2, size) <= maxWidth
+    ) {
+      return { lines: [line1, line2], fontSize: size, scaleX: 1 };
+    }
+  }
+
+  // 4. Extreme length fallback: condense horizontally down to 0.82x before ever truncating
+  const widest = Math.max(
+    measureAtSize(line1, minTwo),
+    measureAtSize(line2, minTwo)
+  );
+  if (widest * 0.82 <= maxWidth) {
+    return {
+      lines: [line1, line2],
+      fontSize: minTwo,
+      scaleX: maxWidth / widest,
+    };
+  }
+
+  // Last resort for >60-char titles: trim tail of line 2 cleanly at 0.82x width
+  let trimmed2 = line2;
+  while (
+    trimmed2.length > 4 &&
+    measureAtSize(`${trimmed2}…`, minTwo) * 0.82 > maxWidth
+  ) {
+    trimmed2 = trimmed2.slice(0, -1).trimEnd();
+  }
+  return {
+    lines: [line1, `${trimmed2}…`],
+    fontSize: minTwo,
+    scaleX: 0.82,
+  };
+}
+
+/**
+ * Draws crisp Game Boy Advance style outlined letters:
+ *   Pass 1: hard dark 3D drop border (+1.2px X, +2.4px Y) for punchy depth on RGBA4444
+ *   Pass 2: thick dark GBA indigo outer border (drawn strictly BEHIND the fill)
+ *   Pass 3: bright silver-white metallic gradient interior fill
+ */
+function drawGbaOutlinedText(
   ctx: OffscreenCanvasRenderingContext2D,
   text: string,
   cx: number,
   cy: number,
-  options: { stroke?: boolean } = {}
+  fontSize: number,
+  scaleX = 1
 ): void {
+  const borderW = Math.max(3.6, Math.min(6.4, fontSize * 0.28));
+  const dropY = Math.max(1.8, fontSize * 0.12);
+  const dropX = Math.max(0.9, fontSize * 0.06);
+
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.transform(1, 0, -0.16, 1, 0, 0);
-  if (options.stroke) {
-    ctx.strokeText(text, 0, 0);
+  if (scaleX !== 1) {
+    ctx.scale(scaleX, 1);
   }
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.miterLimit = 2;
+
+  // Pass 1: crisp 3D extrusion shadow (zero blur so RGBA4444 stays razor-sharp)
+  ctx.lineWidth = borderW;
+  ctx.strokeStyle = "#060812";
+  ctx.fillStyle = "#060812";
+  ctx.strokeText(text, dropX, dropY);
+  ctx.fillText(text, dropX, dropY);
+
+  // Pass 2: iconic thick GBA indigo-navy letter border
+  ctx.lineWidth = borderW;
+  ctx.strokeStyle = "#18204A";
+  ctx.strokeText(text, 0, 0);
+
+  // Pass 3: crisp bright metallic silver-white fill
+  const fillGrad = ctx.createLinearGradient(0, -fontSize * 0.55, 0, fontSize * 0.5);
+  fillGrad.addColorStop(0, "#FFFFFF");
+  fillGrad.addColorStop(0.58, "#F2F6FF");
+  fillGrad.addColorStop(1, "#C6D5FF");
+  ctx.fillStyle = fillGrad;
   ctx.fillText(text, 0, 0);
+
   ctx.restore();
 }
 
@@ -151,13 +344,13 @@ export function overlayCrispBannerTypography(
   ctx.textBaseline = "middle";
   ctx.fillText(codeText, leftX + 6, 24.5);
 
-  // 2. Crisp Anti-Aliased GBA-style Main Title (auto-sizes depending on length)
+  // 2. Crisp Anti-Aliased GBA-style Main Title
   const rawTitle = (options.title || "GBA Forwarder").trim().toUpperCase();
   const useCompactTitle = rawTitle.length > 13;
   ctx.font = useCompactTitle
-    ? `400 11.5px ${GBA_DISPLAY_FONT_FAMILY}`
-    : `400 13.5px ${GBA_DISPLAY_FONT_FAMILY}`;
-  const lines = wrapLines(ctx, rawTitle, maxTextW - 4, 2);
+    ? `italic 700 12.5px ${GBA_DISPLAY_FONT_FAMILY}`
+    : `italic 700 15px ${GBA_DISPLAY_FONT_FAMILY}`;
+  const lines = wrapLines(ctx, rawTitle, maxTextW - 2, 2);
 
   ctx.save();
   ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
@@ -169,11 +362,7 @@ export function overlayCrispBannerTypography(
   const lineHeight = useCompactTitle ? 14.5 : 17;
   const titleStartY = lines.length === 1 ? 43 : 37;
   lines.forEach((line, idx) => {
-    ctx.save();
-    ctx.translate(leftX, titleStartY + idx * lineHeight);
-    ctx.transform(1, 0, -0.15, 1, 0, 0);
-    ctx.fillText(line, 0, 0);
-    ctx.restore();
+    ctx.fillText(line, leftX, titleStartY + idx * lineHeight);
   });
   ctx.restore();
 
@@ -475,36 +664,48 @@ export function render3dCartridgeLabelTexture(options: {
 
     // Crisp embossed Game Boy Advance geometric title emblem centered on the metallic foil
     const cleanTitle = (options.title || "GBA Game").trim().toUpperCase();
-    const isLong = cleanTitle.length > 14;
+    const layout = layoutGbaTitle(
+      cleanTitle,
+      width - 34,
+      (seg, sz) => {
+        ctx.font = `italic 700 ${sz}px ${GBA_DISPLAY_FONT_FAMILY}`;
+        return ctx.measureText(seg).width;
+      },
+      { maxSingleSize: 23, minSingleSize: 16, maxTwoLineSize: 20, minTwoLineSize: 12 }
+    );
     ctx.save();
-    ctx.font = isLong
-      ? `400 15.5px ${GBA_DISPLAY_FONT_FAMILY}`
-      : `400 20px ${GBA_DISPLAY_FONT_FAMILY}`;
+    ctx.font = `italic 700 ${layout.fontSize}px ${GBA_DISPLAY_FONT_FAMILY}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
-    const lines = wrapLines(ctx, cleanTitle, width - 36, 2);
     const centerY = (height - serialStripH) / 2;
-
-    ctx.shadowColor = "rgba(0, 0, 0, 0.76)";
-    ctx.shadowBlur = 7;
-    ctx.shadowOffsetY = 2;
-    ctx.lineWidth = 3;
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = "rgba(8, 12, 24, 0.85)";
-    ctx.fillStyle = "#FFFFFF";
-
-    if (lines.length === 1) {
-      drawGbaSlantedText(ctx, lines[0] ?? "", width / 2, centerY, {
-        stroke: true,
-      });
+    if (layout.lines.length === 1) {
+      drawGbaOutlinedText(
+        ctx,
+        layout.lines[0] ?? "",
+        width / 2,
+        centerY,
+        layout.fontSize,
+        layout.scaleX
+      );
     } else {
-      drawGbaSlantedText(ctx, lines[0] ?? "", width / 2, centerY - 11.5, {
-        stroke: true,
-      });
-      drawGbaSlantedText(ctx, lines[1] ?? "", width / 2, centerY + 11.5, {
-        stroke: true,
-      });
+      const gap = Math.round(layout.fontSize * 0.62);
+      drawGbaOutlinedText(
+        ctx,
+        layout.lines[0] ?? "",
+        width / 2,
+        centerY - gap,
+        layout.fontSize,
+        layout.scaleX
+      );
+      drawGbaOutlinedText(
+        ctx,
+        layout.lines[1] ?? "",
+        width / 2,
+        centerY + gap,
+        layout.fontSize,
+        layout.scaleX
+      );
     }
     ctx.restore();
   }
@@ -650,11 +851,11 @@ export function compose3dCartridgeBodyFaceTexture(
   ctx.lineTo(204, 21.5);
   ctx.stroke();
 
-  ctx.fillStyle = "rgba(255, 255, 255, 0.58)";
-  ctx.font = `400 7.5px ${GBA_DISPLAY_FONT_FAMILY}`;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
+  ctx.font = `italic 700 8.5px ${GBA_DISPLAY_FONT_FAMILY}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  drawGbaSlantedText(ctx, "GAME BOY ADVANCE", width / 2, 14.3);
+  ctx.fillText("GAME BOY ADVANCE", width / 2, 14.3);
 
   // 3. Recessed dark sticker bezel well (`x: 23..233, y: 34..110`)
   const wellX = 23;
@@ -708,9 +909,11 @@ export function compose3dCartridgeBodyFaceTexture(
 }
 
 /**
- * Renders the 256x64 transparent RGBA4444 camera-facing floating title strip (`NAME` TXOB)
- * displayed underneath the rotating 3D GBA Cartridge on the Nintendo 3DS top screen
- * using authentic Game Boy Advance slanted geometric display typography.
+ * Renders the 256x64 transparent RGBA4444 camera-facing floating title (`NAME` TXOB)
+ * displayed underneath the 3D GBA Cartridge on the Nintendo 3DS top screen:
+ *   - 100% transparent background (no boxy pill behind the letters)
+ *   - Authentic bold GBA-outlined italic geometric lettering (crisp on Light & Dark 3DS themes)
+ *   - Balanced 1- or 2-line auto-sizing that never awkwardly chops or drops long game titles
  */
 export function render3dNameStripTexture(title: string): Uint8ClampedArray {
   const width = 256;
@@ -724,58 +927,56 @@ export function render3dNameStripTexture(title: string): Uint8ClampedArray {
   const ctx = canvas.getContext("2d");
   if (!ctx) return new Uint8ClampedArray(width * height * 4);
 
+  // Strictly transparent background so outlined GBA letters float directly in 3D
   ctx.clearRect(0, 0, width, height);
 
-  const clean = (title || "GBA Game").trim().toUpperCase();
-  const compact = clean.length > 15;
-  ctx.font = compact
-    ? `400 15px ${GBA_DISPLAY_FONT_FAMILY}`
-    : `400 18.5px ${GBA_DISPLAY_FONT_FAMILY}`;
+  const layout = layoutGbaTitle(
+    title || "GBA Game",
+    width - 20,
+    (seg, sz) => {
+      ctx.font = `italic 700 ${sz}px ${GBA_DISPLAY_FONT_FAMILY}`;
+      return ctx.measureText(seg).width;
+    },
+    {
+      maxSingleSize: 25,
+      minSingleSize: 19.5,
+      maxTwoLineSize: 21.5,
+      minTwoLineSize: 12,
+    }
+  );
+
+  ctx.font = `italic 700 ${layout.fontSize}px ${GBA_DISPLAY_FONT_FAMILY}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  const lines = wrapLines(ctx, clean, width - 28, 2);
-
-  // Sleek dark indigo-rimmed GBA title pill for crisp legibility on Light & Dark 3DS themes
-  const maxLineW = Math.max(...lines.map((l) => ctx.measureText(l).width));
-  const pillW = Math.min(width - 8, Math.ceil(maxLineW) + 32);
-  const pillH = lines.length === 1 ? 34 : 52;
-  const pillX = (width - pillW) / 2;
-  const pillY = (height - pillH) / 2;
-
-  drawRoundedPill(ctx, pillX, pillY, pillW, pillH, 12);
-  ctx.fillStyle = "rgba(12, 16, 28, 0.94)";
-  ctx.fill();
-  ctx.strokeStyle = "rgba(165, 180, 252, 0.55)";
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  const textGrad = ctx.createLinearGradient(0, -10, 0, 10);
-  textGrad.addColorStop(0, "#FFFFFF");
-  textGrad.addColorStop(1, "#DCE6FF");
-
-  ctx.save();
-  ctx.shadowColor = "rgba(0, 0, 0, 0.9)";
-  ctx.shadowBlur = 3;
-  ctx.shadowOffsetY = 1.5;
-  ctx.lineWidth = 2.4;
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = "rgba(6, 8, 16, 0.88)";
-  ctx.fillStyle = textGrad;
-
-  if (lines.length === 1) {
-    drawGbaSlantedText(ctx, lines[0] ?? "", width / 2, height / 2 + 1, {
-      stroke: true,
-    });
+  if (layout.lines.length === 1) {
+    drawGbaOutlinedText(
+      ctx,
+      layout.lines[0] ?? "",
+      width / 2,
+      height / 2,
+      layout.fontSize,
+      layout.scaleX
+    );
   } else {
-    drawGbaSlantedText(ctx, lines[0] ?? "", width / 2, height / 2 - 9.5, {
-      stroke: true,
-    });
-    drawGbaSlantedText(ctx, lines[1] ?? "", width / 2, height / 2 + 10.5, {
-      stroke: true,
-    });
+    const halfStep = Math.min(15.5, Math.max(10.5, layout.fontSize * 0.64));
+    drawGbaOutlinedText(
+      ctx,
+      layout.lines[0] ?? "",
+      width / 2,
+      height / 2 - halfStep,
+      layout.fontSize,
+      layout.scaleX
+    );
+    drawGbaOutlinedText(
+      ctx,
+      layout.lines[1] ?? "",
+      width / 2,
+      height / 2 + halfStep,
+      layout.fontSize,
+      layout.scaleX
+    );
   }
-  ctx.restore();
 
   return new Uint8ClampedArray(ctx.getImageData(0, 0, width, height).data);
 }

@@ -53,6 +53,8 @@ export interface CompiledStudioArtifacts {
   bannerRgba: Uint8ClampedArray;
   /** 256x128 front cartridge label RGBA rendered onto the 3D GBA Cartridge */
   cartridgeLabelRgba: Uint8ClampedArray;
+  /** 256x64 transparent GBA-outlined floating title RGBA (matches 3DS NAME TXOB 1:1) */
+  nameStripRgba: Uint8ClampedArray;
   /** Resolved cartridge shell & lip RGB colors for both 3D CGFX and web 3D preview */
   shellRgb: [number, number, number];
   lipRgb: [number, number, number];
