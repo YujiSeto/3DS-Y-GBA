@@ -770,7 +770,8 @@ def main() -> None:
       else
          eat_touch = false;
       if (eat_touch)
-         open_menu = false;"""
+         open_menu = false;
+      else if (guide_shown)"""
     run_touch_patch = """      if (vc_toast_frames > 0)
       {
          vc_toast_frames--;
@@ -798,7 +799,8 @@ def main() -> None:
             eat_touch = false;
          if (eat_touch)
             open_menu = false;
-      }"""
+      }
+      if (!eat_touch && guide_shown)"""
     src = replace_once(src, run_touch_anchor, run_touch_patch, "run_game touch machine")
 
     # 9. Ensure BOTH live on-screen Fast Forward toggle (`ff_on`) AND holding Y/ZR work
