@@ -75,10 +75,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install 3ds-curl portlib & Python 3
+      - name: Install 3DS portlibs, CMake & Python 3
         run: |
-          dkp-pacman -S --needed --noconfirm 3ds-curl
-          apt-get update && apt-get install -y --no-install-recommends python3 git && rm -rf /var/lib/apt/lists/*
+          dkp-pacman -S --needed --noconfirm 3ds-curl 3ds-zlib 3ds-libpng
+          apt-get update && apt-get install -y --no-install-recommends python3 git cmake && rm -rf /var/lib/apt/lists/*
 
       - name: Compile minimalist self-contained gpSP 3D ELF (romfs:/game.gba + VC menu)
         shell: bash
@@ -104,6 +104,56 @@ jobs:
           cp gpsp3d.elf "$GITHUB_WORKSPACE/out-elf/gpsp_standalone.elf"
           popd
 
+      - name: Compile self-contained mGBA 0.11.0 3DS ELF (romfs:/filename)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITARM=$DEVKITPRO/devkitARM
+          export CTRULIB=$DEVKITPRO/libctru
+          export PATH="$DEVKITPRO/tools/bin:$DEVKITARM/bin:$PATH"
+
+          git clone --depth 1 --branch 0.11.0 https://github.com/mgba-emu/mgba.git /tmp/mgba
+          python3 scripts/patch-mgba-romfs.py /tmp/mgba
+
+          cmake -S /tmp/mgba -B /tmp/mgba/build \
+            -DCMAKE_TOOLCHAIN_FILE=/tmp/mgba/src/platform/3ds/CMakeToolchain.txt \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_STATIC=ON \
+            -DBUILD_SHARED=OFF \
+            -DM_CORE_GBA=ON \
+            -DM_CORE_GB=ON \
+            -DUSE_ZLIB=ON \
+            -DUSE_PNG=ON \
+            -DUSE_LIBZIP=OFF \
+            -DUSE_LZMA=OFF \
+            -DUSE_SQLITE3=OFF \
+            -DUSE_ELF=OFF \
+            -DUSE_FFMPEG=OFF \
+            -DUSE_EDITLINE=OFF \
+            -DUSE_LUA=OFF \
+            -DUSE_JSON_C=OFF \
+            -DUSE_FREETYPE=OFF \
+            -DUSE_DISCORD_RPC=OFF \
+            -DUSE_MINIZIP=OFF \
+            -DBUILD_QT=OFF \
+            -DBUILD_SDL=OFF \
+            -DBUILD_LIBRETRO=OFF \
+            -DBUILD_PYTHON=OFF \
+            -DBUILD_SUITE=OFF \
+            -DBUILD_TEST=OFF \
+            -DBUILD_PERF=OFF \
+            -DBUILD_HEADLESS=OFF \
+            -DBUILD_GL=OFF \
+            -DBUILD_GLES2=OFF \
+            -DBUILD_GLES3=OFF \
+            -DBUILD_LTO=OFF
+
+          cmake --build /tmp/mgba/build --target mgba.elf -j$(nproc)
+          mkdir -p "$GITHUB_WORKSPACE/out-elf"
+          arm-none-eabi-strip -o "$GITHUB_WORKSPACE/out-elf/mgba_standalone.elf" /tmp/mgba/build/3ds/mgba.elf
+          ls -lh "$GITHUB_WORKSPACE/out-elf/mgba_standalone.elf"
+
       - name: Compile lightweight gpSP 3D forwarder ELF
         shell: bash
         run: |
@@ -124,6 +174,7 @@ jobs:
           name: arm11-elfs
           path: |
             out-elf/gpsp_standalone.elf
+            out-elf/mgba_standalone.elf
             out-elf/forwarder_gpsp.elf
           if-no-files-found: error
 

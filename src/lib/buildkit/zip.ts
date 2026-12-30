@@ -9,6 +9,10 @@
 import { crc32 } from "@/lib/binary/crc32";
 import type { ForwarderCore, ForwarderRomFsFiles } from "@/lib/forwarder/config";
 import type { GbaRomInfo } from "@/lib/gba/parser";
+import {
+  resolveStandaloneRomFsStage,
+  resolveTargetElfName,
+} from "@/lib/wasm/pipeline";
 
 export interface ZipEntryInput {
   path: string;
@@ -181,8 +185,10 @@ export function buildForwarderKitZip(input: BuildKitInput): {
     `${input.productCode}_${input.romInfo.suggestedDisplayTitle}`
   );
   const outputCiaName = `${slug}.cia`;
-  const elfDefaultName =
-    input.core === "gpsp" ? "forwarder_gpsp.elf" : "forwarder_mgba.elf";
+  const elfDefaultName = resolveTargetElfName(
+    input.embeddedRomBytes ? "standalone" : "forwarder",
+    input.core
+  );
 
   const buildSh = [
     "#!/usr/bin/env bash",
@@ -411,7 +417,14 @@ export function buildForwarderKitZip(input: BuildKitInput): {
   ];
 
   if (input.embeddedRomBytes) {
-    entries.push({ path: "romfs/game.gba", data: input.embeddedRomBytes });
+    const stage = resolveStandaloneRomFsStage(input.core, input.romFsFiles);
+    if (stage.manifestRelativePath && stage.manifestContent) {
+      entries.push({
+        path: stage.manifestRelativePath,
+        data: stage.manifestContent,
+      });
+    }
+    entries.push({ path: stage.romRelativePath, data: input.embeddedRomBytes });
   }
 
   if (input.customForwarderElf) {

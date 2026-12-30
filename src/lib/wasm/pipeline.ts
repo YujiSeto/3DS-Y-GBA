@@ -40,9 +40,58 @@ export interface WasmToolchainStatus {
   makeromWasm: boolean;
   cartridge3dCgfx: boolean;
   gpspStandaloneElf: boolean;
+  mgbaStandaloneElf: boolean;
   forwarderGpspElf: boolean;
   forwarderMgbaElf: boolean;
   isWasmReady: boolean;
+}
+
+/**
+ * Resolves the exact 3DS ARM11 executable filename in `/public/wasm/`
+ * for the selected packaging mode and emulator core.
+ */
+export function resolveTargetElfName(
+  packagingMode: PackagingMode,
+  core: ForwarderCore
+): string {
+  if (packagingMode === "standalone") {
+    return core === "mgba" ? "mgba_standalone.elf" : "gpsp_standalone.elf";
+  }
+  return core === "gpsp" ? "forwarder_gpsp.elf" : "forwarder_mgba.elf";
+}
+
+/**
+ * Resolves where the embedded `.gba` ROM and any boot manifest must be staged
+ * inside `/work/romfs/` for the chosen standalone emulator core:
+ * - `gpsp`: `romfs/game.gba` (reads `romfs/save_id.txt` and `romfs/title.txt`)
+ * - `mgba`: `romfs/filename` -> `romfs/<save_id>.gba` (official mGBA 0.11+ `mGUIGetRom` protocol)
+ */
+export function resolveStandaloneRomFsStage(
+  core: ForwarderCore,
+  romFsFiles: ForwarderRomFsFiles
+): {
+  romRelativePath: string;
+  manifestRelativePath?: string;
+  manifestContent?: string;
+} {
+  if (core === "mgba") {
+    const rawStem = (romFsFiles["romfs/save_id.txt"] ?? "").trim();
+    const safeStem =
+      rawStem
+        .replace(/[^A-Za-z0-9_]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, 48) || "gba_game";
+    const romFileName = `${safeStem}.gba`;
+    return {
+      romRelativePath: `romfs/${romFileName}`,
+      manifestRelativePath: "romfs/filename",
+      manifestContent: `${romFileName}\n`,
+    };
+  }
+
+  return {
+    romRelativePath: "romfs/game.gba",
+  };
 }
 
 export interface WasmCiaBuildRequest {
@@ -99,6 +148,7 @@ export async function probeWasmToolchain(
     makeromWasm,
     cartridge3dCgfx,
     gpspStandaloneElf,
+    mgbaStandaloneElf,
     forwarderGpspElf,
     forwarderMgbaElf,
   ] = await Promise.all([
@@ -108,6 +158,7 @@ export async function probeWasmToolchain(
     checkPublicAssetExists(`${base}/wasm/makerom.wasm`),
     checkPublicAssetExists(`${base}/wasm/cartridge3d.cgfx`),
     checkPublicAssetExists(`${base}/wasm/gpsp_standalone.elf`),
+    checkPublicAssetExists(`${base}/wasm/mgba_standalone.elf`),
     checkPublicAssetExists(`${base}/wasm/forwarder_gpsp.elf`),
     checkPublicAssetExists(`${base}/wasm/forwarder_mgba.elf`),
   ]);
@@ -119,6 +170,7 @@ export async function probeWasmToolchain(
     makeromWasm,
     cartridge3dCgfx,
     gpspStandaloneElf,
+    mgbaStandaloneElf,
     forwarderGpspElf,
     forwarderMgbaElf,
     isWasmReady: bannertoolJs && bannertoolWasm && makeromJs && makeromWasm,
@@ -182,12 +234,7 @@ export async function executeWasmCiaPipeline(
   // Resolve 3DS ARM11 executable ELF (user local file takes precedence over /public/wasm/)
   let elfBytes = request.customForwarderElf ?? null;
   if (!elfBytes) {
-    const elfName =
-      request.packagingMode === "standalone"
-        ? "gpsp_standalone.elf"
-        : request.core === "gpsp"
-          ? "forwarder_gpsp.elf"
-          : "forwarder_mgba.elf";
+    const elfName = resolveTargetElfName(request.packagingMode, request.core);
     const elfUrl = `${base}/wasm/${elfName}`;
     log(`[wasm] Fetching 3DS NATIVE_FIRM executable: ${elfName}`);
     const elfResp = await fetch(elfUrl, { cache: "no-store" });
@@ -308,17 +355,27 @@ export async function executeWasmCiaPipeline(
     makerom.FS.writeFile(`/work/${relPath}`, content);
   }
 
-  // Self-contained mode (Option A): embed the .gba ROM directly into romfs/game.gba!
+  // Self-contained mode (Option A): embed the .gba ROM into RomFS using the core's boot protocol
   if (request.packagingMode === "standalone") {
     if (!request.embeddedRomBytes || request.embeddedRomBytes.byteLength < 0xc0) {
       throw new Error(
         "Self-contained mode requires the loaded .gba ROM buffer inside the Web Worker."
       );
     }
+    const stage = resolveStandaloneRomFsStage(request.core, request.romFsFiles);
+    if (stage.manifestRelativePath && stage.manifestContent) {
+      makerom.FS.writeFile(
+        `/work/${stage.manifestRelativePath}`,
+        stage.manifestContent
+      );
+    }
     log(
-      `[makerom] Embedding GBA ROM into /work/romfs/game.gba (${(request.embeddedRomBytes.byteLength / (1024 * 1024)).toFixed(2)} MB)...`
+      `[makerom] Embedding GBA ROM into /work/${stage.romRelativePath} (${(request.embeddedRomBytes.byteLength / (1024 * 1024)).toFixed(2)} MB)...`
     );
-    makerom.FS.writeFile("/work/romfs/game.gba", request.embeddedRomBytes);
+    makerom.FS.writeFile(
+      `/work/${stage.romRelativePath}`,
+      request.embeddedRomBytes
+    );
   }
 
   log(

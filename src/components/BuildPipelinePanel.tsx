@@ -13,7 +13,10 @@ import {
   XCircle,
 } from "lucide-react";
 import type { ForwarderCore } from "@/lib/forwarder/config";
-import type { WasmToolchainStatus } from "@/lib/wasm/pipeline";
+import {
+  resolveTargetElfName,
+  type WasmToolchainStatus,
+} from "@/lib/wasm/pipeline";
 
 interface BuildPipelinePanelProps {
   packagingMode: "standalone" | "forwarder";
@@ -58,15 +61,14 @@ export function BuildPipelinePanel({
 }: BuildPipelinePanelProps) {
   const elfInputRef = useRef<HTMLInputElement | null>(null);
 
-  const targetElfLabel =
-    packagingMode === "standalone"
-      ? "gpsp_standalone.elf"
-      : `forwarder_${core}.elf`;
+  const targetElfLabel = resolveTargetElfName(packagingMode, core);
 
   const hasCoreElf =
     Boolean(customElfName) ||
     (packagingMode === "standalone"
-      ? Boolean(wasmStatus?.gpspStandaloneElf)
+      ? core === "mgba"
+        ? Boolean(wasmStatus?.mgbaStandaloneElf)
+        : Boolean(wasmStatus?.gpspStandaloneElf)
       : core === "gpsp"
         ? Boolean(wasmStatus?.forwarderGpspElf)
         : Boolean(wasmStatus?.forwarderMgbaElf));
@@ -198,7 +200,7 @@ export function BuildPipelinePanel({
             {wasmStatus?.isWasmReady
               ? hasCoreElf
                 ? "Compile .cia Directly via WASM"
-                : `Attach forwarder_${core}.elf to Compile .cia`
+                : `Attach ${targetElfLabel} to Compile .cia`
               : "Compile .cia via WASM (Add /public/wasm/ Binaries)"}
           </span>
         </button>

@@ -72,15 +72,15 @@ export function ForwarderRsfPanel({
             [
               {
                 id: "gpsp" as ForwarderCore,
-                title: "gpSP (RetroArch 3DS)",
+                title: "gpSP 3D (Standalone)",
                 badge: "Old 3DS + New 3DS",
-                desc: "ARM dynamic recompiler for full-speed GBA gameplay under NATIVE_FIRM with instant HOME menu suspend.",
+                desc: "ARM JIT recompiler for locked 60fps, instant Fast Forward, and minimalist touch save-state controls.",
               },
               {
                 id: "mgba" as ForwarderCore,
-                title: "mGBA (RetroArch / Standalone)",
+                title: "mGBA 0.11 (Standalone)",
                 badge: "New 3DS Recommended",
-                desc: "High-accuracy cycle-oriented emulation for demanding ROM hacks, RTC titles, and strict hardware timing.",
+                desc: "High-accuracy audio and hardware timing for demanding titles (GAX audio, RTC, ROM hacks) with built-in save states.",
               },
             ] as const
           ).map((engine) => {

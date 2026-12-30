@@ -8,6 +8,10 @@ import { compose3dsBanner, compose3dsIcons } from "@/lib/imaging/composer";
 import { encodeRgbaToPng } from "@/lib/imaging/png";
 import { generateRsf, validateRsfConfig } from "@/lib/rsf/generator";
 import { encodeSmdh, SMDH_TOTAL_SIZE } from "@/lib/smdh/encoder";
+import {
+  resolveStandaloneRomFsStage,
+  resolveTargetElfName,
+} from "@/lib/wasm/pipeline";
 
 describe("RSF, PNG, WAV, and Build Kit ZIP Pipeline", () => {
   it("generates a valid makerom RSF and catches invalid identity inputs", () => {
@@ -38,7 +42,49 @@ describe("RSF, PNG, WAV, and Build Kit ZIP Pipeline", () => {
     expect(rsf).toContain("UniqueId                : 0xF1234");
     expect(rsf).toContain("- DirectSdmc");
     expect(rsf).toContain("- dsp::DSP");
+    expect(rsf).toContain("- mcu::HWC");
+    expect(rsf).toContain("- cam:u");
+    expect(rsf).toContain("ControlProcessMemory  : 112");
     expect(rsf).toContain("CpuSpeed                : 804MHz");
+  });
+
+  it("resolves distinct standalone ELF and RomFS boot staging for gpSP and mGBA", () => {
+    expect(resolveTargetElfName("standalone", "gpsp")).toBe("gpsp_standalone.elf");
+    expect(resolveTargetElfName("standalone", "mgba")).toBe("mgba_standalone.elf");
+    expect(resolveTargetElfName("forwarder", "gpsp")).toBe("forwarder_gpsp.elf");
+    expect(resolveTargetElfName("forwarder", "mgba")).toBe("forwarder_mgba.elf");
+
+    const romFs = generateForwarderRomFsFiles(
+      {
+        packagingMode: "standalone",
+        core: "mgba",
+        sdRomPath: "sdmc:/roms/gba/beyblade.gba",
+        biosPath: "sdmc:/retroarch/cores/system/gba_bios.bin",
+        saveDirectory: "sdmc:/roms/gba/saves",
+        scalingMode: "fit-3-2",
+        enableDynarec: true,
+        audioSync: true,
+        enableRewind: false,
+        fastForwardRatio: 0,
+        enableRtc: true,
+        showFps: false,
+      },
+      {
+        gameTitle: "Beyblade G-Revolution",
+        gameCode: "BBGE",
+        titleId: "000400000F123400",
+      }
+    );
+
+    const gpspStage = resolveStandaloneRomFsStage("gpsp", romFs);
+    expect(gpspStage).toEqual({ romRelativePath: "romfs/game.gba" });
+
+    const mgbaStage = resolveStandaloneRomFsStage("mgba", romFs);
+    expect(mgbaStage).toEqual({
+      romRelativePath: "romfs/BBGE_Beyblade_G_Revolution.gba",
+      manifestRelativePath: "romfs/filename",
+      manifestContent: "BBGE_Beyblade_G_Revolution.gba\n",
+    });
   });
 
   it("synthesizes valid 16-bit PCM WAV banner jingles <= 3.0 seconds", () => {

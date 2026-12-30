@@ -539,7 +539,9 @@ export function ForwarderStudio() {
   const hasTargetElf =
     Boolean(customElfName) ||
     (forwarder.packagingMode === "standalone"
-      ? Boolean(wasmStatus?.gpspStandaloneElf)
+      ? forwarder.core === "mgba"
+        ? Boolean(wasmStatus?.mgbaStandaloneElf)
+        : Boolean(wasmStatus?.gpspStandaloneElf)
       : forwarder.core === "gpsp"
         ? Boolean(wasmStatus?.forwarderGpspElf)
         : Boolean(wasmStatus?.forwarderMgbaElf));
@@ -582,6 +584,7 @@ export function ForwarderStudio() {
                   romInfo={romInfo}
                   shortTitle={shortTitle}
                   bannerTheme={bannerTheme}
+                  core={forwarder.core}
                   coverState={coverState}
                   wasmStatus={wasmStatus}
                   hasTargetElf={hasTargetElf}
@@ -596,6 +599,9 @@ export function ForwarderStudio() {
                     setLongTitle(val.slice(0, 127));
                   }}
                   onChangeBannerTheme={setBannerTheme}
+                  onChangeCore={(core) =>
+                    setForwarder((prev) => ({ ...prev, core }))
+                  }
                   onSelectNewRom={(file) => void handleSelectRomFile(file)}
                   onUploadCartridgeArt={(file) => void handleUploadCartridgeArt(file)}
                   onUploadBoxIconArt={(file) => void handleUploadBoxIconArt(file)}
@@ -801,6 +807,7 @@ export function ForwarderStudio() {
           shortTitle || romInfo?.suggestedDisplayTitle || "GBA_Game"
         )}
         packagingMode={forwarder.packagingMode}
+        core={forwarder.core}
         sdRomPath={forwarder.sdRomPath}
         onClose={() => setInstallGuideOpen(false)}
       />

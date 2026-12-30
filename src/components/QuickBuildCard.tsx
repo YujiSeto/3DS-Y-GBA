@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Archive,
   BookOpen,
+  Cpu,
   Download,
   Image as ImageIcon,
   Loader2,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react";
+import type { ForwarderCore } from "@/lib/forwarder/config";
 import type { GbaRomInfo } from "@/lib/gba/parser";
 import { BANNER_THEMES, type BannerThemeId } from "@/lib/imaging/composer";
 import type { WasmToolchainStatus } from "@/lib/wasm/pipeline";
@@ -27,6 +29,7 @@ interface QuickBuildCardProps {
   romInfo: GbaRomInfo;
   shortTitle: string;
   bannerTheme: BannerThemeId;
+  core: ForwarderCore;
   coverState: CoverFetchState;
   wasmStatus: WasmToolchainStatus | null;
   hasTargetElf: boolean;
@@ -38,6 +41,7 @@ interface QuickBuildCardProps {
   showAdvanced: boolean;
   onChangeShortTitle: (value: string) => void;
   onChangeBannerTheme: (theme: BannerThemeId) => void;
+  onChangeCore: (core: ForwarderCore) => void;
   onSelectNewRom: (file: File) => void;
   onUploadCartridgeArt: (file: File) => void;
   onUploadBoxIconArt: (file: File) => void;
@@ -50,6 +54,7 @@ export function QuickBuildCard({
   romInfo,
   shortTitle,
   bannerTheme,
+  core,
   coverState,
   wasmStatus,
   hasTargetElf,
@@ -61,6 +66,7 @@ export function QuickBuildCard({
   showAdvanced,
   onChangeShortTitle,
   onChangeBannerTheme,
+  onChangeCore,
   onSelectNewRom,
   onUploadCartridgeArt,
   onUploadBoxIconArt,
@@ -165,7 +171,54 @@ export function QuickBuildCard({
           </div>
         </div>
 
-        {/* 3. Custom Artwork Swap (Cartridge Sticker vs HOME Menu Box Cover) */}
+        {/* 3. Emulator Engine (gpSP vs mGBA) */}
+        <div>
+          <span className="mb-2 block text-xs font-medium text-slate-400">
+            Emulator Engine
+          </span>
+          <div className="grid grid-cols-2 gap-2.5">
+            {(
+              [
+                {
+                  id: "gpsp" as ForwarderCore,
+                  name: "gpSP",
+                  hint: "Fast • 60fps & Fast Forward",
+                },
+                {
+                  id: "mgba" as ForwarderCore,
+                  name: "mGBA",
+                  hint: "High Accuracy • New 3DS",
+                },
+              ] as const
+            ).map((engine) => {
+              const active = core === engine.id;
+              return (
+                <button
+                  key={engine.id}
+                  type="button"
+                  onClick={() => onChangeCore(engine.id)}
+                  className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
+                    active
+                      ? "border-cyan-400 bg-cyan-500/12 text-white"
+                      : "border-slate-800 bg-[#0C0F17] text-slate-300 hover:border-slate-600"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                    <Cpu
+                      className={`h-3.5 w-3.5 ${active ? "text-cyan-300" : "text-slate-500"}`}
+                    />
+                    <span>{engine.name}</span>
+                  </span>
+                  <span className="mt-0.5 text-[11px] text-slate-400">
+                    {engine.hint}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 4. Custom Artwork Swap (Cartridge Sticker vs HOME Menu Box Cover) */}
         <div>
           <span className="mb-2 block text-xs font-medium text-slate-400">
             Artwork

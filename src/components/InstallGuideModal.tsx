@@ -1,11 +1,13 @@
 "use client";
 
 import { CheckCircle2, HardDrive, PackageCheck, Wifi, X } from "lucide-react";
+import type { ForwarderCore } from "@/lib/forwarder/config";
 
 interface InstallGuideModalProps {
   isOpen: boolean;
   ciaFileName: string;
   packagingMode: "standalone" | "forwarder";
+  core: ForwarderCore;
   sdRomPath: string;
   onClose: () => void;
 }
@@ -14,10 +16,15 @@ export function InstallGuideModal({
   isOpen,
   ciaFileName,
   packagingMode,
+  core,
   sdRomPath,
   onClose,
 }: InstallGuideModalProps) {
   if (!isOpen) return null;
+
+  const engineLabel = core === "mgba" ? "mGBA 0.11" : "gpSP 3D";
+  const saveFolder =
+    core === "mgba" ? "sdmc:/mGBA/forwarders/" : "sdmc:/3ds/gpsp3d/saves/";
 
   return (
     <div
@@ -45,7 +52,7 @@ export function InstallGuideModal({
               </h2>
               <p className="text-xs text-slate-400">
                 {packagingMode === "standalone"
-                  ? "Self-contained NATIVE_FIRM .cia — ROM & gpSP 3D engine are already inside!"
+                  ? `Self-contained NATIVE_FIRM .cia — ROM & ${engineLabel} engine are already inside!`
                   : "Lightweight NATIVE_FIRM forwarder .cia"}
               </p>
             </div>
@@ -78,7 +85,10 @@ export function InstallGuideModal({
               {packagingMode === "standalone" ? (
                 <li className="text-emerald-300">
                   Return to HOME Menu, unwrap the gift icon, and play immediately! Saves are stored automatically in{" "}
-                  <span className="font-mono">sdmc:/3ds/gpsp3d/saves/</span>.
+                  <span className="font-mono">{saveFolder}</span>.
+                  {core === "mgba"
+                    ? " Tap the bottom screen or press X anytime for save states and settings."
+                    : ""}
                 </li>
               ) : (
                 <li>
