@@ -69,6 +69,28 @@ function wrapLines(
   return lines;
 }
 
+/** Font family registered from `/public/fonts/gba-display.ttf` inside the Web Worker */
+export const GBA_DISPLAY_FONT_FAMILY =
+  "'GbaDisplay', 'Audiowide', 'Orbitron', system-ui, -apple-system, sans-serif";
+
+/** Draws centered Game Boy Advance slanted geometric display text around (cx, cy). */
+function drawGbaSlantedText(
+  ctx: OffscreenCanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  cy: number,
+  options: { stroke?: boolean } = {}
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.transform(1, 0, -0.16, 1, 0, 0);
+  if (options.stroke) {
+    ctx.strokeText(text, 0, 0);
+  }
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
 function drawRoundedPill(
   ctx: OffscreenCanvasRenderingContext2D,
   x: number,
@@ -129,13 +151,13 @@ export function overlayCrispBannerTypography(
   ctx.textBaseline = "middle";
   ctx.fillText(codeText, leftX + 6, 24.5);
 
-  // 2. Crisp Anti-Aliased Main Title (auto-sizes 15px vs 12.5px depending on length)
-  const rawTitle = (options.title || "GBA Forwarder").trim();
-  const useCompactTitle = rawTitle.length > 14;
+  // 2. Crisp Anti-Aliased GBA-style Main Title (auto-sizes depending on length)
+  const rawTitle = (options.title || "GBA Forwarder").trim().toUpperCase();
+  const useCompactTitle = rawTitle.length > 13;
   ctx.font = useCompactTitle
-    ? "700 12.5px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    : "700 15px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-  const lines = wrapLines(ctx, rawTitle, maxTextW, 2);
+    ? `400 11.5px ${GBA_DISPLAY_FONT_FAMILY}`
+    : `400 13.5px ${GBA_DISPLAY_FONT_FAMILY}`;
+  const lines = wrapLines(ctx, rawTitle, maxTextW - 4, 2);
 
   ctx.save();
   ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
@@ -147,7 +169,11 @@ export function overlayCrispBannerTypography(
   const lineHeight = useCompactTitle ? 14.5 : 17;
   const titleStartY = lines.length === 1 ? 43 : 37;
   lines.forEach((line, idx) => {
-    ctx.fillText(line, leftX, titleStartY + idx * lineHeight);
+    ctx.save();
+    ctx.translate(leftX, titleStartY + idx * lineHeight);
+    ctx.transform(1, 0, -0.15, 1, 0, 0);
+    ctx.fillText(line, 0, 0);
+    ctx.restore();
   });
   ctx.restore();
 
@@ -447,34 +473,38 @@ export function render3dCartridgeLabelTexture(options: {
       }
     }
 
-    // Crisp embossed display title emblem centered on the metallic foil
-    const cleanTitle = (options.title || "GBA Game").trim();
-    const isLong = cleanTitle.length > 16;
+    // Crisp embossed Game Boy Advance geometric title emblem centered on the metallic foil
+    const cleanTitle = (options.title || "GBA Game").trim().toUpperCase();
+    const isLong = cleanTitle.length > 14;
     ctx.save();
     ctx.font = isLong
-      ? "800 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-      : "800 23px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      ? `400 15.5px ${GBA_DISPLAY_FONT_FAMILY}`
+      : `400 20px ${GBA_DISPLAY_FONT_FAMILY}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
-    const lines = wrapLines(ctx, cleanTitle, width - 32, 2);
+    const lines = wrapLines(ctx, cleanTitle, width - 36, 2);
     const centerY = (height - serialStripH) / 2;
 
-    ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.76)";
     ctx.shadowBlur = 7;
     ctx.shadowOffsetY = 2;
     ctx.lineWidth = 3;
-    ctx.strokeStyle = "rgba(8, 12, 24, 0.75)";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "rgba(8, 12, 24, 0.85)";
     ctx.fillStyle = "#FFFFFF";
 
     if (lines.length === 1) {
-      ctx.strokeText(lines[0] ?? "", width / 2, centerY);
-      ctx.fillText(lines[0] ?? "", width / 2, centerY);
+      drawGbaSlantedText(ctx, lines[0] ?? "", width / 2, centerY, {
+        stroke: true,
+      });
     } else {
-      ctx.strokeText(lines[0] ?? "", width / 2, centerY - 12);
-      ctx.fillText(lines[0] ?? "", width / 2, centerY - 12);
-      ctx.strokeText(lines[1] ?? "", width / 2, centerY + 12);
-      ctx.fillText(lines[1] ?? "", width / 2, centerY + 12);
+      drawGbaSlantedText(ctx, lines[0] ?? "", width / 2, centerY - 11.5, {
+        stroke: true,
+      });
+      drawGbaSlantedText(ctx, lines[1] ?? "", width / 2, centerY + 11.5, {
+        stroke: true,
+      });
     }
     ctx.restore();
   }
@@ -620,12 +650,11 @@ export function compose3dCartridgeBodyFaceTexture(
   ctx.lineTo(204, 21.5);
   ctx.stroke();
 
-  ctx.fillStyle = "rgba(255, 255, 255, 0.54)";
-  ctx.font =
-    "800 8px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = "rgba(255, 255, 255, 0.58)";
+  ctx.font = `400 7.5px ${GBA_DISPLAY_FONT_FAMILY}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("GAME BOY ADVANCE", width / 2, 14.2);
+  drawGbaSlantedText(ctx, "GAME BOY ADVANCE", width / 2, 14.3);
 
   // 3. Recessed dark sticker bezel well (`x: 23..233, y: 34..110`)
   const wellX = 23;
@@ -680,7 +709,8 @@ export function compose3dCartridgeBodyFaceTexture(
 
 /**
  * Renders the 256x64 transparent RGBA4444 camera-facing floating title strip (`NAME` TXOB)
- * displayed underneath the rotating 3D GBA Cartridge on the Nintendo 3DS top screen.
+ * displayed underneath the rotating 3D GBA Cartridge on the Nintendo 3DS top screen
+ * using authentic Game Boy Advance slanted geometric display typography.
  */
 export function render3dNameStripTexture(title: string): Uint8ClampedArray {
   const width = 256;
@@ -696,40 +726,54 @@ export function render3dNameStripTexture(title: string): Uint8ClampedArray {
 
   ctx.clearRect(0, 0, width, height);
 
-  const clean = (title || "GBA Game").trim();
-  const compact = clean.length > 18;
+  const clean = (title || "GBA Game").trim().toUpperCase();
+  const compact = clean.length > 15;
   ctx.font = compact
-    ? "700 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    : "700 22px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ? `400 15px ${GBA_DISPLAY_FONT_FAMILY}`
+    : `400 18.5px ${GBA_DISPLAY_FONT_FAMILY}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  const lines = wrapLines(ctx, clean, width - 20, 2);
+  const lines = wrapLines(ctx, clean, width - 28, 2);
 
-  // Soft translucent dark pill behind title for high legibility on both Light & Dark 3DS themes
+  // Sleek dark indigo-rimmed GBA title pill for crisp legibility on Light & Dark 3DS themes
   const maxLineW = Math.max(...lines.map((l) => ctx.measureText(l).width));
-  const pillW = Math.min(width - 8, Math.ceil(maxLineW) + 26);
+  const pillW = Math.min(width - 8, Math.ceil(maxLineW) + 32);
   const pillH = lines.length === 1 ? 34 : 52;
   const pillX = (width - pillW) / 2;
   const pillY = (height - pillH) / 2;
 
   drawRoundedPill(ctx, pillX, pillY, pillW, pillH, 12);
-  ctx.fillStyle = "rgba(14, 18, 28, 0.94)";
+  ctx.fillStyle = "rgba(12, 16, 28, 0.94)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(165, 180, 252, 0.55)";
+  ctx.lineWidth = 1.6;
   ctx.stroke();
 
+  const textGrad = ctx.createLinearGradient(0, -10, 0, 10);
+  textGrad.addColorStop(0, "#FFFFFF");
+  textGrad.addColorStop(1, "#DCE6FF");
+
   ctx.save();
-  ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+  ctx.shadowColor = "rgba(0, 0, 0, 0.9)";
   ctx.shadowBlur = 3;
-  ctx.shadowOffsetY = 1;
-  ctx.fillStyle = "#FFFFFF";
+  ctx.shadowOffsetY = 1.5;
+  ctx.lineWidth = 2.4;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(6, 8, 16, 0.88)";
+  ctx.fillStyle = textGrad;
+
   if (lines.length === 1) {
-    ctx.fillText(lines[0] ?? "", width / 2, height / 2 + 1);
+    drawGbaSlantedText(ctx, lines[0] ?? "", width / 2, height / 2 + 1, {
+      stroke: true,
+    });
   } else {
-    ctx.fillText(lines[0] ?? "", width / 2, height / 2 - 10);
-    ctx.fillText(lines[1] ?? "", width / 2, height / 2 + 11);
+    drawGbaSlantedText(ctx, lines[0] ?? "", width / 2, height / 2 - 9.5, {
+      stroke: true,
+    });
+    drawGbaSlantedText(ctx, lines[1] ?? "", width / 2, height / 2 + 10.5, {
+      stroke: true,
+    });
   }
   ctx.restore();
 

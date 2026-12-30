@@ -96,6 +96,7 @@ export type WorkerRequest =
       id: number;
       type: "BUILD_ARTIFACTS";
       params: StudioBuildParams;
+      baseUrl?: string;
     }
   | {
       id: number;
@@ -106,6 +107,7 @@ export type WorkerRequest =
       id: number;
       type: "EXPORT_BUILD_KIT";
       params: StudioBuildParams;
+      baseUrl?: string;
       customForwarderElf?: Uint8Array | null;
     }
   | {

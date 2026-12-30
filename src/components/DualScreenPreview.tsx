@@ -146,7 +146,7 @@ export function DualScreenPreview({
                 className="flex h-[13px] w-[66%] items-center justify-center rounded-full border border-black/45 shadow-inner"
                 style={{ background: darkShellCss }}
               >
-                <span className="font-display text-[6.5px] font-extrabold tracking-[0.2em] text-white/55">
+                <span className="inline-block -skew-x-[10deg] font-gba text-[6.5px] tracking-[0.14em] text-white/60">
                   GAME BOY ADVANCE
                 </span>
               </div>
@@ -191,9 +191,11 @@ export function DualScreenPreview({
           </div>
 
           {/* Floating Camera-Facing Title Pill (matches NAME billboard in cartridge3d.cgfx) */}
-          <div className="mt-4 max-w-[230px] rounded-full border border-white/15 bg-[#0C101A]/85 px-4 py-1 text-center shadow-lg backdrop-blur-sm">
-            <p className="truncate font-display text-xs font-semibold text-white">
-              {shortTitle || "GBA Game"}
+          <div className="mt-4 max-w-[238px] rounded-full border border-indigo-300/35 bg-[#0C101A]/92 px-4 py-1 text-center shadow-lg backdrop-blur-sm">
+            <p className="truncate font-gba text-[11px] uppercase tracking-[0.04em] text-white">
+              <span className="inline-block -skew-x-[9deg]">
+                {shortTitle || "GBA Game"}
+              </span>
             </p>
           </div>
         </div>
@@ -204,24 +206,26 @@ export function DualScreenPreview({
         <div className="h-[3px] w-16 rounded-full bg-slate-800" />
       </div>
 
-      {/* 3DS Bottom Screen — Clean HOME Menu Box Art Tile */}
+      {/* 3DS Bottom Screen — Clean Edge-to-Edge HOME Menu Box Art Tile */}
       <div className="mx-auto max-w-[88%] rounded-2xl border border-slate-800 bg-[#0D1019] p-3.5">
-        <div className="mb-3 truncate text-center text-xs font-medium text-slate-200">
-          {shortTitle || "GBA Game"}
+        <div className="mb-3 truncate text-center font-gba text-[11px] uppercase tracking-[0.04em] text-slate-200">
+          <span className="inline-block -skew-x-[9deg]">
+            {shortTitle || "GBA Game"}
+          </span>
         </div>
 
         <div className="flex items-center justify-center gap-3">
           <div className="h-12 w-12 rounded-xl border border-slate-800/90 bg-slate-900/50" />
-          <div className="rounded-xl border-2 border-cyan-400/90 bg-slate-950 p-1 shadow-[0_0_20px_rgba(34,211,238,0.22)]">
+          <div className="overflow-hidden rounded-xl border-2 border-cyan-400/90 bg-slate-950 shadow-[0_0_20px_rgba(34,211,238,0.22)]">
             {icon48Rgba ? (
               <RgbaCanvas
                 rgba={icon48Rgba}
                 width={48}
                 height={48}
-                className="pixelated h-12 w-12 rounded-md"
+                className="pixelated block h-12 w-12"
               />
             ) : (
-              <div className="h-12 w-12 rounded-md bg-slate-900" />
+              <div className="h-12 w-12 bg-slate-900" />
             )}
           </div>
           <div className="h-12 w-12 rounded-xl border border-slate-800/90 bg-slate-900/50" />

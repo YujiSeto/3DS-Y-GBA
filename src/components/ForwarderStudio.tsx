@@ -393,7 +393,7 @@ export function ForwarderStudio() {
       const client = workerRef.current;
       if (!client) return;
       void client
-        .buildArtifacts(studioParams)
+        .buildArtifacts(studioParams, getWasmBaseUrl())
         .then((compiled) => {
           if (seq === buildSequenceRef.current) {
             setArtifacts(compiled);
@@ -407,7 +407,7 @@ export function ForwarderStudio() {
     }, 55);
 
     return () => window.clearTimeout(timer);
-  }, [studioParams]);
+  }, [studioParams, getWasmBaseUrl]);
 
   const handleUploadCartridgeArt = useCallback(
     async (file: File) => {
@@ -491,7 +491,8 @@ export function ForwarderStudio() {
           setProgressPercent(evt.percent);
           setProgressMessage(evt.message);
           appendLog(evt.message);
-        }
+        },
+        getWasmBaseUrl()
       );
       downloadLocalBlob(result.zipBytes, result.fileName, "application/zip");
     } catch (err) {
@@ -499,7 +500,7 @@ export function ForwarderStudio() {
     } finally {
       setIsBuilding(false);
     }
-  }, [studioParams, customElfBytes, appendLog]);
+  }, [studioParams, customElfBytes, appendLog, getWasmBaseUrl]);
 
   const handleBuildWasmCia = useCallback(async () => {
     const client = workerRef.current;

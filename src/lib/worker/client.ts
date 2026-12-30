@@ -125,7 +125,8 @@ export class StudioWorkerClient {
   }
 
   async buildArtifacts(
-    params: StudioBuildParams
+    params: StudioBuildParams,
+    baseUrl?: string
   ): Promise<CompiledStudioArtifacts> {
     const id = this.nextId++;
     const res = await this.send<
@@ -134,6 +135,7 @@ export class StudioWorkerClient {
       id,
       type: "BUILD_ARTIFACTS",
       params,
+      baseUrl,
     });
     return res.artifacts;
   }
@@ -153,7 +155,8 @@ export class StudioWorkerClient {
   async exportBuildKit(
     params: StudioBuildParams,
     customForwarderElf?: Uint8Array | null,
-    onProgress?: (event: WorkerProgressEvent) => void
+    onProgress?: (event: WorkerProgressEvent) => void,
+    baseUrl?: string
   ): Promise<{ zipBytes: Uint8Array; fileName: string; elapsedMs: number }> {
     const id = this.nextId++;
     const res = await this.send<
@@ -163,6 +166,7 @@ export class StudioWorkerClient {
         id,
         type: "EXPORT_BUILD_KIT",
         params,
+        baseUrl,
         customForwarderElf,
       },
       undefined,

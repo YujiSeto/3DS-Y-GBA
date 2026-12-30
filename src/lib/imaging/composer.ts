@@ -902,28 +902,10 @@ export function compose3dsIcons(options: IconComposeOptions): {
     options.customArtwork ??
     generateProceduralCoverArt(96, 96, options.title, options.gameCode, palette);
 
-  if (options.preset === "full-bleed") {
+  if (options.preset === "full-bleed" || options.preset === "box-art") {
+    // True edge-to-edge full-bleed cover art — 3DS HOME Menu provides its own glossy tile frame
     const art = resizeRgbaCover(sourceArt, 48, 48, options.scaling);
     blitRgba(icon48, art, 0, 0);
-  } else if (options.preset === "box-art") {
-    // Sleek 3DS HOME Menu framed cover-art tile (maximizes box art clarity at 48x48!)
-    fillRoundedRect(icon48, 0, 0, 48, 48, 6, [
-      palette.bgStart[0],
-      palette.bgStart[1],
-      palette.bgStart[2],
-      255,
-    ]);
-    fillRoundedRect(icon48, 1, 1, 46, 46, 5, [
-      palette.accent[0],
-      palette.accent[1],
-      palette.accent[2],
-      235,
-    ]);
-    const art = resizeRgbaCover(sourceArt, 42, 42, options.scaling);
-    blitRgba(icon48, art, 3, 3);
-    // Crisp glass edge highlight
-    fillRect(icon48, 3, 3, 42, 2, [255, 255, 255, 55]);
-    strokeRect(icon48, 3, 3, 42, 42, [0, 0, 0, 70]);
   } else if (options.preset === "vc-glass") {
     // Authentic Nintendo 3DS Virtual Console rounded glass bezel
     fillRoundedRect(icon48, 2, 2, 44, 44, 7, [

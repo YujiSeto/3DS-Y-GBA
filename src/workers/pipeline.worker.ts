@@ -50,6 +50,34 @@ const workerScope = self as unknown as DedicatedWorkerGlobalScope;
 /** Keeps the currently loaded local .gba ROM strictly inside Worker RAM for self-contained CIA packaging. */
 let activeRomBytes: Uint8Array | null = null;
 
+/** Cached promise that loads `/fonts/gba-display.ttf` into WorkerGlobalScope.fonts once. */
+let gbaFontLoadPromise: Promise<void> | null = null;
+
+async function ensureGbaFontLoaded(baseUrl?: string): Promise<void> {
+  if (!baseUrl || typeof FontFace === "undefined") return;
+  const workerFonts = (
+    workerScope as unknown as { fonts?: { add: (face: FontFace) => void } }
+  ).fonts;
+  if (!workerFonts) return;
+
+  if (!gbaFontLoadPromise) {
+    const url = `${baseUrl.replace(/\/$/, "")}/fonts/gba-display.ttf`;
+    gbaFontLoadPromise = (async () => {
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) return;
+        const buf = await resp.arrayBuffer();
+        const face = new FontFace("GbaDisplay", buf);
+        await face.load();
+        workerFonts.add(face);
+      } catch {
+        // Fallback gracefully to system geometric font if offline/unavailable
+      }
+    })();
+  }
+  await gbaFontLoadPromise;
+}
+
 function post(message: WorkerResponse, transfer?: Transferable[]): void {
   if (transfer && transfer.length > 0) {
     workerScope.postMessage(message, transfer);
@@ -281,6 +309,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       }
 
       case "BUILD_ARTIFACTS": {
+        await ensureGbaFontLoaded(req.baseUrl);
         const artifacts = compileStudioArtifacts(req.id, req.params, false);
         post(
           {
@@ -315,6 +344,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
 
       case "EXPORT_BUILD_KIT": {
         const start = performance.now();
+        await ensureGbaFontLoaded(req.baseUrl);
         const artifacts = compileStudioArtifacts(req.id, req.params, true);
         if (!artifacts.rsfValidation.valid) {
           throw new Error(
@@ -361,6 +391,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
 
       case "BUILD_CIA_WASM": {
         const start = performance.now();
+        await ensureGbaFontLoaded(req.baseUrl);
         const artifacts = compileStudioArtifacts(req.id, req.params, true);
         if (!artifacts.rsfValidation.valid) {
           throw new Error(
